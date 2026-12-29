@@ -1,0 +1,1561 @@
+import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.1.2";
+
+const STYLES = `
+  :host {
+    display: block;
+    min-height: 100vh;
+    background: var(--primary-background-color, #111318);
+    color: var(--primary-text-color, #e5e7eb);
+    font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif);
+    --sd-surface: var(--card-background-color, #1c1f26);
+    --sd-surface-alt: var(--secondary-background-color, #252933);
+    --sd-border: var(--divider-color, rgba(255, 255, 255, 0.12));
+    --sd-accent: var(--primary-color, #03a9f4);
+    --sd-muted: var(--secondary-text-color, #9ca3af);
+    --sd-danger: var(--error-color, #ef4444);
+    --sd-radius: var(--ha-card-border-radius, 12px);
+    box-sizing: border-box;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 16px;
+    height: 56px;
+    background: var(--app-header-background-color, var(--sd-surface));
+    color: var(--app-header-text-color, var(--primary-text-color));
+    border-bottom: 1px solid var(--sd-border);
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .title {
+    font-size: 20px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0;
+  }
+
+  .version-pill {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--sd-surface-alt);
+    color: var(--sd-muted);
+    border: 1px solid var(--sd-border);
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 16px 20px 64px;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--sd-border);
+    padding-bottom: 8px;
+  }
+
+  .tab {
+    border: none;
+    background: transparent;
+    color: var(--sd-muted);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .tab:hover {
+    background: var(--sd-surface-alt);
+    color: var(--primary-text-color);
+  }
+
+  .tab.active {
+    background: color-mix(in srgb, var(--sd-accent) 18%, transparent);
+    color: var(--sd-accent);
+  }
+
+  .count-badge {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--sd-surface-alt);
+    color: var(--sd-muted);
+  }
+
+  .tab.active .count-badge {
+    background: color-mix(in srgb, var(--sd-accent) 26%, transparent);
+    color: var(--sd-accent);
+  }
+
+  .btn {
+    border: 1px solid var(--sd-border);
+    background: var(--sd-surface);
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 7px 13px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .btn:hover {
+    background: var(--sd-surface-alt);
+  }
+
+  .btn-primary {
+    background: var(--sd-accent);
+    border-color: var(--sd-accent);
+    color: #fff;
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.08);
+    background: var(--sd-accent);
+  }
+
+  .btn-danger {
+    color: var(--sd-danger);
+    border-color: color-mix(in srgb, var(--sd-danger) 40%, transparent);
+  }
+
+  .btn-danger:hover {
+    background: color-mix(in srgb, var(--sd-danger) 14%, transparent);
+  }
+
+  .btn-sm {
+    font-size: 12px;
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+
+  .btn-icon {
+    padding: 4px 8px;
+    font-size: 13px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--sd-muted);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .btn-icon:hover {
+    background: var(--sd-surface-alt);
+    color: var(--primary-text-color);
+  }
+
+  .btn-icon.pinned {
+    color: var(--sd-accent);
+  }
+
+  .btn-icon.danger:hover {
+    color: var(--sd-danger);
+  }
+
+  .filter-bar {
+    background: var(--sd-surface);
+    border: 1px solid var(--sd-border);
+    border-radius: var(--sd-radius);
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .search-input {
+    flex: 1 1 240px;
+    min-width: 180px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--sd-border);
+    background: var(--sd-surface-alt);
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 14px;
+  }
+
+  .select-input, .text-input, .textarea-input {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--sd-border);
+    background: var(--sd-surface-alt);
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 14px;
+  }
+
+  .search-input:focus, .select-input:focus, .text-input:focus, .textarea-input:focus {
+    outline: 2px solid color-mix(in srgb, var(--sd-accent) 55%, transparent);
+    border-color: var(--sd-accent);
+  }
+
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .chip {
+    border: 1px solid var(--sd-border);
+    background: var(--sd-surface-alt);
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 12px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .chip:hover {
+    border-color: var(--sd-accent);
+  }
+
+  .chip.active {
+    background: color-mix(in srgb, var(--sd-accent) 20%, transparent);
+    border-color: var(--sd-accent);
+    color: var(--sd-accent);
+  }
+
+  .chip-entity {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    background: color-mix(in srgb, var(--sd-accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--sd-accent) 30%, transparent);
+    color: var(--sd-accent);
+  }
+
+  .cat-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--sd-accent) 16%, transparent);
+    color: var(--sd-accent);
+    white-space: nowrap;
+  }
+
+  .group-block {
+    background: var(--sd-surface);
+    border: 1px solid var(--sd-border);
+    border-radius: var(--sd-radius);
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+
+  .group-block > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 12px 16px;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--sd-surface);
+    user-select: none;
+  }
+
+  .group-block > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .group-block > summary:hover {
+    background: var(--sd-surface-alt);
+  }
+
+  .group-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--sd-muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .group-items {
+    border-top: 1px solid var(--sd-border);
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .section-heading {
+    margin: 20px 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sd-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .entry-card {
+    background: var(--sd-surface);
+    border: 1px solid var(--sd-border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .group-items .entry-card {
+    background: color-mix(in srgb, var(--sd-surface-alt) 55%, var(--sd-surface));
+  }
+
+  .entry-card.is-pinned {
+    border-color: color-mix(in srgb, var(--sd-accent) 45%, transparent);
+  }
+
+  .entry-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    cursor: pointer;
+  }
+
+  .entry-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .entry-title {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .entry-date {
+    font-size: 12px;
+    color: var(--sd-muted);
+  }
+
+  .entry-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .entry-body {
+    padding: 0 14px 14px;
+    border-top: 1px solid var(--sd-border);
+  }
+
+  .md {
+    font-size: 14px;
+    line-height: 1.55;
+    padding-top: 10px;
+    word-break: break-word;
+  }
+
+  .md p { margin: 0 0 8px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 12px 0 6px; font-weight: 600; }
+  .md h1 { font-size: 18px; }
+  .md h2 { font-size: 16px; }
+  .md h3 { font-size: 15px; }
+  .md h4 { font-size: 14px; }
+  .md ul, .md ol { margin: 6px 0 10px; padding-left: 22px; }
+  .md li { margin: 3px 0; }
+  .md code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--sd-surface-alt);
+    border: 1px solid var(--sd-border);
+  }
+  .md pre {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--sd-surface-alt);
+    border: 1px solid var(--sd-border);
+    overflow-x: auto;
+  }
+  .md pre code {
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .md blockquote {
+    margin: 8px 0;
+    padding: 6px 12px;
+    border-left: 3px solid var(--sd-accent);
+    background: var(--sd-surface-alt);
+    border-radius: 0 6px 6px 0;
+    color: var(--sd-muted);
+  }
+  .md hr {
+    border: none;
+    border-top: 1px solid var(--sd-border);
+    margin: 12px 0;
+  }
+  .sd-table-wrap {
+    overflow-x: auto;
+    margin: 8px 0;
+  }
+  .md table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .md th, .md td {
+    padding: 6px 10px;
+    border: 1px solid var(--sd-border);
+    text-align: left;
+  }
+  .md th {
+    background: var(--sd-surface-alt);
+    font-weight: 600;
+  }
+  .sd-link {
+    color: var(--sd-accent);
+    text-decoration: none;
+  }
+  .sd-link:hover {
+    text-decoration: underline;
+  }
+
+  .meta-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--sd-border);
+    font-size: 12px;
+  }
+
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .meta-label {
+    color: var(--sd-muted);
+    font-weight: 500;
+    margin-right: 2px;
+  }
+
+  .empty-state {
+    background: var(--sd-surface);
+    border: 1px dashed var(--sd-border);
+    border-radius: var(--sd-radius);
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--sd-muted);
+  }
+
+  .banner-error {
+    background: color-mix(in srgb, var(--sd-danger) 15%, var(--sd-surface));
+    border: 1px solid color-mix(in srgb, var(--sd-danger) 45%, transparent);
+    color: var(--primary-text-color);
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 60;
+    background: var(--sd-surface);
+    border: 1px solid var(--sd-accent);
+    color: var(--primary-text-color);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .modal {
+    width: 100%;
+    max-width: 760px;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--sd-surface);
+    border: 1px solid var(--sd-border);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .modal-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 500;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+
+  .field label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sd-muted);
+  }
+
+  .textarea-input {
+    min-height: 180px;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .editor-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .preview-box {
+    min-height: 180px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--sd-border);
+    background: var(--sd-surface-alt);
+  }
+
+  .modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--sd-border);
+  }
+
+  .checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  @media (max-width: 680px) {
+    .container { padding: 12px 12px 60px; }
+    .version-pill { display: none; }
+    .header-actions .hide-mobile { display: none; }
+  }
+`;
+
+function todayLocal() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseTagsInput(raw) {
+  return String(raw ?? "")
+    .split(",")
+    .map((t) => t.trim().replace(/^#/, "").toLowerCase())
+    .filter(Boolean);
+}
+
+function parseEntitiesInput(raw) {
+  return String(raw ?? "")
+    .split(/[\n,]+/)
+    .map((e) => e.trim())
+    .filter(Boolean);
+}
+
+function parseLinksInput(raw) {
+  return String(raw ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      if (line.includes("|")) {
+        const idx = line.indexOf("|");
+        const label = line.slice(0, idx).trim();
+        const url = line.slice(idx + 1).trim();
+        return { label: label || url, url };
+      }
+      return { label: line, url: line };
+    })
+    .filter((l) => l.url);
+}
+
+class HaSelfDocsPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._panel = null;
+    this._narrow = false;
+    this._unsubEvents = null;
+    this._loading = false;
+    this._error = "";
+    this._toast = "";
+    this._toastTimer = null;
+    this._searchTimer = null;
+
+    this._data = {
+      changelog: [],
+      docs: [],
+      categories: [],
+      doc_sections: [],
+    };
+
+    this._tab = "changelog"; // "changelog" | "docs"
+    this._search = "";
+    this._categoryFilter = "";
+    this._sectionFilter = "";
+    this._tagFilter = "";
+    this._pinnedOnly = false;
+    this._expandedIds = new Set();
+    this._modal = null; // { kind, isEdit, item, preview }
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first && hass) {
+      this._loadData();
+      this._subscribeEvents();
+    }
+    const menuBtn = this.shadowRoot.querySelector("ha-menu-button");
+    if (menuBtn) {
+      menuBtn.hass = hass;
+      menuBtn.narrow = this._narrow;
+    }
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+    this._render();
+  }
+
+  set narrow(narrow) {
+    this._narrow = Boolean(narrow);
+    const menuBtn = this.shadowRoot.querySelector("ha-menu-button");
+    if (menuBtn) menuBtn.narrow = this._narrow;
+  }
+
+  connectedCallback() {
+    this._render();
+    if (this._hass && !this._unsubEvents) {
+      this._subscribeEvents();
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._unsubEvents) {
+      Promise.resolve(this._unsubEvents).then((unsub) => {
+        if (typeof unsub === "function") unsub();
+      });
+      this._unsubEvents = null;
+    }
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    if (this._searchTimer) clearTimeout(this._searchTimer);
+  }
+
+  _subscribeEvents() {
+    if (!this._hass?.connection?.subscribeEvents) return;
+    this._unsubEvents = this._hass.connection.subscribeEvents(() => {
+      this._loadData();
+    }, "ha_self_docs_updated");
+  }
+
+  _showToast(message) {
+    this._toast = message;
+    this._render();
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this._toast = "";
+      this._render();
+    }, 2800);
+  }
+
+  async _loadData() {
+    if (!this._hass) return;
+    this._loading = true;
+    this._error = "";
+    try {
+      const res = await this._hass.callWS({ type: "ha_self_docs/get_all" });
+      this._data = {
+        changelog: res.changelog || [],
+        docs: res.docs || [],
+        categories: res.categories || [],
+        doc_sections: res.doc_sections || [],
+      };
+    } catch (err) {
+      this._error = err?.message || String(err);
+    } finally {
+      this._loading = false;
+      this._render();
+    }
+  }
+
+  _getAllTagsForActiveTab() {
+    const items = this._tab === "changelog" ? this._data.changelog : this._data.docs;
+    const counts = new Map();
+    for (const item of items) {
+      for (const tag of item.tags || []) {
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      }
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }
+
+  _getFilteredChangelog() {
+    const q = this._search.trim().toLowerCase();
+    return this._data.changelog.filter((e) => {
+      if (this._pinnedOnly && !e.pinned) return false;
+      if (this._categoryFilter && e.category !== this._categoryFilter) return false;
+      if (this._tagFilter && !(e.tags || []).includes(this._tagFilter)) return false;
+      if (q) {
+        const hay = [
+          e.title,
+          e.body,
+          e.category,
+          e.date,
+          ...(e.tags || []),
+          ...(e.entities || []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  _getFilteredDocs() {
+    const q = this._search.trim().toLowerCase();
+    return this._data.docs.filter((d) => {
+      if (this._pinnedOnly && !d.pinned) return false;
+      if (this._sectionFilter && d.section !== this._sectionFilter) return false;
+      if (this._tagFilter && !(d.tags || []).includes(this._tagFilter)) return false;
+      if (q) {
+        const hay = [
+          d.title,
+          d.content,
+          d.section,
+          ...(d.tags || []),
+          ...(d.entities || []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  _hasActiveFilters() {
+    return Boolean(
+      this._search.trim() ||
+        this._tagFilter ||
+        this._pinnedOnly ||
+        (this._tab === "changelog" ? this._categoryFilter : this._sectionFilter)
+    );
+  }
+
+  _clearFilters() {
+    this._search = "";
+    this._categoryFilter = "";
+    this._sectionFilter = "";
+    this._tagFilter = "";
+    this._pinnedOnly = false;
+    this._render();
+  }
+
+  _openMoreInfo(entityId) {
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", {
+        bubbles: true,
+        composed: true,
+        detail: { entityId },
+      })
+    );
+  }
+
+  _navigateInternal(path) {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new Event("location-changed"));
+  }
+
+  async _exportMarkdown() {
+    try {
+      const res = await this._hass.callWS({ type: "ha_self_docs/export_markdown" });
+      const blob = new Blob([res.markdown || ""], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ha-self-docs-${todayLocal()}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      this._showToast("Exported Markdown file");
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  async _togglePin(kind, item) {
+    try {
+      if (kind === "changelog") {
+        await this._hass.callWS({
+          type: "ha_self_docs/update_changelog",
+          entry_id: item.id,
+          pinned: !item.pinned,
+        });
+      } else {
+        await this._hass.callWS({
+          type: "ha_self_docs/save_doc",
+          doc_id: item.id,
+          title: item.title,
+          content: item.content || "",
+          section: item.section || "General",
+          tags: item.tags || [],
+          entities: item.entities || [],
+          edit_links: item.edit_links || [],
+          pinned: !item.pinned,
+        });
+      }
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  async _deleteItem(kind, item) {
+    const label = kind === "changelog" ? "changelog entry" : "reference doc";
+    if (!window.confirm(`Delete this ${label}?\n\n"${item.title}"`)) return;
+    try {
+      await this._hass.callWS(
+        kind === "changelog"
+          ? { type: "ha_self_docs/delete_changelog", entry_id: item.id }
+          : { type: "ha_self_docs/delete_doc", doc_id: item.id }
+      );
+      this._expandedIds.delete(item.id);
+      this._showToast(`Deleted ${label}`);
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  _openModal(kind, item = null) {
+    const isEdit = Boolean(item);
+    const linksText = item
+      ? (item.edit_links || []).map((l) => `${l.label} | ${l.url}`).join("\n")
+      : "";
+    this._modal = {
+      kind,
+      isEdit,
+      preview: false,
+      draft: {
+        id: item?.id || "",
+        title: item?.title || "",
+        date: item?.date || todayLocal(),
+        category: item?.category || this._data.categories[0] || "Automation",
+        section: item?.section || this._data.doc_sections[0] || "General",
+        tags: (item?.tags || []).join(", "),
+        entities: (item?.entities || []).join("\n"),
+        edit_links: linksText,
+        body: kind === "changelog" ? item?.body || "" : item?.content || "",
+        pinned: Boolean(item?.pinned),
+      },
+    };
+    this._render();
+  }
+
+  async _saveModal() {
+    if (!this._modal) return;
+    const { kind, isEdit, draft } = this._modal;
+    const title = draft.title.trim();
+    if (!title) {
+      this._showToast("Title is required");
+      return;
+    }
+
+    const payload = {
+      title,
+      tags: parseTagsInput(draft.tags),
+      entities: parseEntitiesInput(draft.entities),
+      edit_links: parseLinksInput(draft.edit_links),
+      pinned: Boolean(draft.pinned),
+    };
+
+    try {
+      if (kind === "changelog") {
+        payload.date = draft.date.trim() || todayLocal();
+        payload.category = draft.category.trim() || "Other";
+        payload.body = draft.body;
+        if (isEdit) {
+          await this._hass.callWS({
+            type: "ha_self_docs/update_changelog",
+            entry_id: draft.id,
+            ...payload,
+          });
+        } else {
+          await this._hass.callWS({
+            type: "ha_self_docs/add_changelog",
+            ...payload,
+          });
+        }
+        this._showToast(isEdit ? "Updated changelog entry" : "Added changelog entry");
+      } else {
+        payload.section = draft.section.trim() || "General";
+        payload.content = draft.body;
+        if (draft.id) payload.doc_id = draft.id;
+        await this._hass.callWS({
+          type: "ha_self_docs/save_doc",
+          ...payload,
+        });
+        this._showToast(isEdit ? "Updated reference doc" : "Saved reference doc");
+      }
+      this._modal = null;
+      this._render();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  _renderEntryCard(kind, item, forceExpanded = false, showDate = false) {
+    const isExpanded = forceExpanded || this._expandedIds.has(item.id);
+    const bodyText = kind === "changelog" ? item.body : item.content;
+    const hasMeta =
+      (item.tags && item.tags.length > 0) ||
+      (item.entities && item.entities.length > 0) ||
+      (item.edit_links && item.edit_links.length > 0);
+
+    return `
+      <article class="entry-card ${item.pinned ? "is-pinned" : ""}" data-entry-id="${escapeHtml(item.id)}">
+        <div class="entry-header" data-toggle-entry="${escapeHtml(item.id)}">
+          <div class="entry-title-wrap">
+            ${item.pinned ? `<span title="Pinned">📌</span>` : ""}
+            <span class="entry-title">${escapeHtml(item.title)}</span>
+            ${
+              kind === "changelog"
+                ? `<span class="cat-badge">${escapeHtml(item.category || "Other")}</span>`
+                : ""
+            }
+            ${
+              kind === "changelog" && (forceExpanded || showDate)
+                ? `<span class="entry-date">${escapeHtml(item.date)}</span>`
+                : ""
+            }
+          </div>
+          <div class="entry-actions">
+            <button class="btn-icon ${item.pinned ? "pinned" : ""}" title="${item.pinned ? "Unpin" : "Pin"}" data-action="pin" data-kind="${kind}" data-id="${escapeHtml(item.id)}">📌</button>
+            <button class="btn-icon" title="Edit" data-action="edit" data-kind="${kind}" data-id="${escapeHtml(item.id)}">✏️</button>
+            <button class="btn-icon danger" title="Delete" data-action="delete" data-kind="${kind}" data-id="${escapeHtml(item.id)}">🗑️</button>
+            <span class="btn-icon" aria-hidden="true">${isExpanded ? "▾" : "▸"}</span>
+          </div>
+        </div>
+        ${
+          isExpanded
+            ? `
+          <div class="entry-body">
+            ${bodyText ? `<div class="md">${renderMarkdown(bodyText)}</div>` : ""}
+            ${
+              hasMeta
+                ? `
+              <div class="meta-footer">
+                ${
+                  item.tags?.length
+                    ? `<div class="meta-row"><span class="meta-label">Tags:</span>${item.tags
+                        .map(
+                          (t) =>
+                            `<button class="chip ${this._tagFilter === t ? "active" : ""}" data-tag-chip="${escapeHtml(t)}">#${escapeHtml(t)}</button>`
+                        )
+                        .join("")}</div>`
+                    : ""
+                }
+                ${
+                  item.entities?.length
+                    ? `<div class="meta-row"><span class="meta-label">Entities:</span>${item.entities
+                        .map(
+                          (ent) =>
+                            `<button class="chip chip-entity" title="Open More Info" data-entity-chip="${escapeHtml(ent)}">${escapeHtml(ent)}</button>`
+                        )
+                        .join("")}</div>`
+                    : ""
+                }
+                ${
+                  item.edit_links?.length
+                    ? `<div class="meta-row"><span class="meta-label">Links:</span>${item.edit_links
+                        .map((lnk) => {
+                          const isInternal = String(lnk.url || "").startsWith("/");
+                          const url = escapeHtml(lnk.url);
+                          return isInternal
+                            ? `<a href="${url}" class="sd-link" data-internal-href="${url}">${escapeHtml(lnk.label)}</a>`
+                            : `<a href="${url}" class="sd-link" target="_blank" rel="noopener noreferrer">${escapeHtml(lnk.label)}</a>`;
+                        })
+                        .join(" · ")}</div>`
+                    : ""
+                }
+              </div>
+            `
+                : ""
+            }
+          </div>
+        `
+            : ""
+        }
+      </article>
+    `;
+  }
+
+  _renderChangelogTab() {
+    const items = this._getFilteredChangelog();
+    if (!items.length) {
+      return `
+        <div class="empty-state">
+          <p>${this._hasActiveFilters() ? "No changelog entries match your current filters." : "No changelog entries yet. Click <strong>+ New Entry</strong> to log your first change."}</p>
+        </div>
+      `;
+    }
+
+    const filtering = this._hasActiveFilters();
+    const pinned = items.filter((e) => e.pinned);
+    const byDate = new Map();
+    for (const entry of items) {
+      const d = entry.date || "Undated";
+      if (!byDate.has(d)) byDate.set(d, []);
+      byDate.get(d).push(entry);
+    }
+    const dates = [...byDate.keys()].sort((a, b) => b.localeCompare(a));
+
+    const pinnedHtml =
+      pinned.length && !this._pinnedOnly
+        ? `
+          <div class="section-heading">Pinned</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+            ${pinned.map((e) => this._renderEntryCard("changelog", e, filtering, true)).join("")}
+          </div>
+        `
+        : "";
+
+    const groupsHtml = dates
+      .map((date, idx) => {
+        const list = byDate.get(date);
+        const openAttr = filtering || idx < 2 ? "open" : "";
+        return `
+          <details class="group-block" ${openAttr}>
+            <summary>
+              <span>${escapeHtml(date)}</span>
+              <span class="group-meta">${list.length} ${list.length === 1 ? "change" : "changes"}</span>
+            </summary>
+            <div class="group-items">
+              ${list.map((e) => this._renderEntryCard("changelog", e, filtering)).join("")}
+            </div>
+          </details>
+        `;
+      })
+      .join("");
+
+    return pinnedHtml + groupsHtml;
+  }
+
+  _renderDocsTab() {
+    const docs = this._getFilteredDocs();
+    if (!docs.length) {
+      return `
+        <div class="empty-state">
+          <p>${this._hasActiveFilters() ? "No reference docs match your current filters." : "No reference docs yet. Click <strong>+ New Doc</strong> to document your automations, helpers, or YAML."}</p>
+        </div>
+      `;
+    }
+
+    const filtering = this._hasActiveFilters();
+    const bySection = new Map();
+    for (const doc of docs) {
+      const sec = doc.section || "General";
+      if (!bySection.has(sec)) bySection.set(sec, []);
+      bySection.get(sec).push(doc);
+    }
+
+    const orderedSections = [
+      ...this._data.doc_sections.filter((s) => bySection.has(s)),
+      ...[...bySection.keys()].filter((s) => !this._data.doc_sections.includes(s)),
+    ];
+
+    return orderedSections
+      .map((sec) => {
+        const list = bySection.get(sec);
+        return `
+          <div class="section-heading">${escapeHtml(sec)} <span class="count-badge">${list.length}</span></div>
+          <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+            ${list.map((d) => this._renderEntryCard("docs", d, filtering)).join("")}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  _renderModal() {
+    if (!this._modal) return "";
+    const { kind, isEdit, draft, preview } = this._modal;
+    const isChangelog = kind === "changelog";
+    const heading = isEdit
+      ? `Edit ${isChangelog ? "Changelog Entry" : "Reference Doc"}`
+      : `New ${isChangelog ? "Changelog Entry" : "Reference Doc"}`;
+
+    const allTags = this._getAllTagsForActiveTab().map(([t]) => t);
+
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(heading)}">
+          <div class="modal-header">
+            <h2>${escapeHtml(heading)}</h2>
+            <button class="btn-icon" id="modal-close" aria-label="Close">✕</button>
+          </div>
+
+          <div class="field">
+            <label for="m-title">Title</label>
+            <input id="m-title" class="text-input" type="text" value="${escapeHtml(draft.title)}" placeholder="e.g. Porch Motion Light Timeout" />
+          </div>
+
+          <div class="form-grid">
+            ${
+              isChangelog
+                ? `
+              <div class="field">
+                <label for="m-date">Date</label>
+                <input id="m-date" class="text-input" type="date" value="${escapeHtml(draft.date)}" />
+              </div>
+              <div class="field">
+                <label for="m-category">Category</label>
+                <select id="m-category" class="select-input">
+                  ${this._data.categories
+                    .map(
+                      (c) =>
+                        `<option value="${escapeHtml(c)}" ${draft.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>
+            `
+                : `
+              <div class="field">
+                <label for="m-section">Section</label>
+                <select id="m-section" class="select-input">
+                  ${this._data.doc_sections
+                    .map(
+                      (s) =>
+                        `<option value="${escapeHtml(s)}" ${draft.section === s ? "selected" : ""}>${escapeHtml(s)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>
+            `
+            }
+          </div>
+
+          <div class="field">
+            <label for="m-tags">Tags (comma-separated)</label>
+            <input id="m-tags" class="text-input" type="text" value="${escapeHtml(draft.tags)}" placeholder="lighting, motion, porch" />
+            ${
+              allTags.length
+                ? `<div class="chip-row" style="margin-top:4px;">${allTags
+                    .slice(0, 14)
+                    .map((t) => `<button type="button" class="chip" data-suggest-tag="${escapeHtml(t)}">+ #${escapeHtml(t)}</button>`)
+                    .join("")}</div>`
+                : ""
+            }
+          </div>
+
+          <div class="field">
+            <label>${isChangelog ? "Body (Markdown)" : "Content (Markdown)"}</label>
+            <div class="editor-tabs">
+              <button type="button" class="btn btn-sm ${!preview ? "btn-primary" : ""}" id="tab-write">Write</button>
+              <button type="button" class="btn btn-sm ${preview ? "btn-primary" : ""}" id="tab-preview">Preview</button>
+            </div>
+            ${
+              preview
+                ? `<div class="preview-box md">${renderMarkdown(draft.body) || "<em>Nothing to preview.</em>"}</div>`
+                : `<textarea id="m-body" class="textarea-input" placeholder="Write Markdown notes here. Code blocks and raw Jinja templates render safely.">${escapeHtml(draft.body)}</textarea>`
+            }
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="m-entities">Related Entities (one per line or comma-separated)</label>
+              <textarea id="m-entities" class="textarea-input" style="min-height:80px;" placeholder="light.porch_light&#10;binary_sensor.porch_motion">${escapeHtml(draft.entities)}</textarea>
+            </div>
+            <div class="field">
+              <label for="m-links">Edit Links (one per line: Label | /url)</label>
+              <textarea id="m-links" class="textarea-input" style="min-height:80px;" placeholder="Porch Motion Lights | /config/automation/edit/example_porch_motion">${escapeHtml(draft.edit_links)}</textarea>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <label class="checkbox-label">
+              <input id="m-pinned" type="checkbox" ${draft.pinned ? "checked" : ""} />
+              Pin to top
+            </label>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn" id="modal-cancel">Cancel</button>
+              <button type="button" class="btn btn-primary" id="modal-save">${isEdit ? "Save Changes" : "Create"}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _syncDraftFromForm() {
+    if (!this._modal) return;
+    const d = this._modal.draft;
+    const val = (id) => this.shadowRoot.getElementById(id)?.value;
+    if (val("m-title") !== undefined) d.title = val("m-title");
+    if (val("m-date") !== undefined) d.date = val("m-date");
+    if (val("m-category") !== undefined) d.category = val("m-category");
+    if (val("m-section") !== undefined) d.section = val("m-section");
+    if (val("m-tags") !== undefined) d.tags = val("m-tags");
+    if (val("m-body") !== undefined) d.body = val("m-body");
+    if (val("m-entities") !== undefined) d.entities = val("m-entities");
+    if (val("m-links") !== undefined) d.edit_links = val("m-links");
+    const pinEl = this.shadowRoot.getElementById("m-pinned");
+    if (pinEl) d.pinned = pinEl.checked;
+  }
+
+  _findItem(kind, id) {
+    const list = kind === "changelog" ? this._data.changelog : this._data.docs;
+    return list.find((item) => item.id === id) || null;
+  }
+
+  _render() {
+    const title = this._panel?.config?.title || "Self Docs";
+    const version = this._panel?.config?.version || "0.1.2";
+    const tags = this._getAllTagsForActiveTab();
+    const isChangelog = this._tab === "changelog";
+    const selectOptions = isChangelog ? this._data.categories : this._data.doc_sections;
+    const selectValue = isChangelog ? this._categoryFilter : this._sectionFilter;
+
+    // Preserve search focus & cursor across live search re-renders
+    const activeEl = this.shadowRoot.activeElement;
+    const hadSearchFocus = activeEl?.id === "search-input";
+    const selStart = hadSearchFocus ? activeEl.selectionStart : null;
+    const selEnd = hadSearchFocus ? activeEl.selectionEnd : null;
+
+    this.shadowRoot.innerHTML = `
+      <style>${STYLES}</style>
+      <header class="header">
+        <div class="header-left">
+          <ha-menu-button></ha-menu-button>
+          <h1 class="title">${escapeHtml(title)}</h1>
+          <span class="version-pill">v${escapeHtml(version)}</span>
+        </div>
+        <div class="header-actions">
+          <button class="btn hide-mobile" id="btn-export" title="Download Markdown export">⬇ Export .md</button>
+          <button class="btn btn-primary" id="btn-new">${isChangelog ? "+ New Entry" : "+ New Doc"}</button>
+        </div>
+      </header>
+
+      <main class="container">
+        ${this._error ? `<div class="banner-error">⚠️ ${escapeHtml(this._error)}</div>` : ""}
+
+        <div class="tabs" role="tablist">
+          <button class="tab ${isChangelog ? "active" : ""}" data-tab="changelog" role="tab" aria-selected="${isChangelog}">
+            Changelog <span class="count-badge">${this._data.changelog.length}</span>
+          </button>
+          <button class="tab ${!isChangelog ? "active" : ""}" data-tab="docs" role="tab" aria-selected="${!isChangelog}">
+            Docs <span class="count-badge">${this._data.docs.length}</span>
+          </button>
+        </div>
+
+        <section class="filter-bar">
+          <div class="filter-row">
+            <input id="search-input" class="search-input" type="search" value="${escapeHtml(this._search)}" placeholder="Search title, notes, tags, entities..." />
+            <select id="group-filter" class="select-input">
+              <option value="">All ${isChangelog ? "Categories" : "Sections"}</option>
+              ${selectOptions
+                .map(
+                  (opt) =>
+                    `<option value="${escapeHtml(opt)}" ${selectValue === opt ? "selected" : ""}>${escapeHtml(opt)}</option>`
+                )
+                .join("")}
+            </select>
+            <button class="chip ${this._pinnedOnly ? "active" : ""}" id="btn-pinned-only">📌 Pinned</button>
+            ${
+              this._hasActiveFilters()
+                ? `<button class="btn btn-sm" id="btn-clear-filters">Clear</button>`
+                : ""
+            }
+          </div>
+          ${
+            tags.length
+              ? `<div class="chip-row">
+                  ${tags
+                    .map(
+                      ([t, count]) =>
+                        `<button class="chip ${this._tagFilter === t ? "active" : ""}" data-tag-chip="${escapeHtml(t)}">#${escapeHtml(t)} <span style="opacity:.7">${count}</span></button>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+        </section>
+
+        ${
+          this._loading && !this._data.changelog.length && !this._data.docs.length
+            ? `<div class="empty-state">Loading…</div>`
+            : isChangelog
+              ? this._renderChangelogTab()
+              : this._renderDocsTab()
+        }
+      </main>
+
+      ${this._renderModal()}
+      ${this._toast ? `<div class="toast">${escapeHtml(this._toast)}</div>` : ""}
+    `;
+
+    const menuBtn = this.shadowRoot.querySelector("ha-menu-button");
+    if (menuBtn && this._hass) {
+      menuBtn.hass = this._hass;
+      menuBtn.narrow = this._narrow;
+    }
+
+    if (hadSearchFocus) {
+      const s = this.shadowRoot.getElementById("search-input");
+      if (s) {
+        s.focus();
+        if (selStart !== null && selEnd !== null) s.setSelectionRange(selStart, selEnd);
+      }
+    }
+
+    this._bindEvents();
+  }
+
+  _bindEvents() {
+    const root = this.shadowRoot;
+
+    root.getElementById("btn-new")?.addEventListener("click", () => {
+      this._openModal(this._tab);
+    });
+
+    root.getElementById("btn-export")?.addEventListener("click", () => {
+      this._exportMarkdown();
+    });
+
+    root.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._tab = btn.dataset.tab;
+        this._tagFilter = "";
+        this._render();
+      });
+    });
+
+    root.getElementById("search-input")?.addEventListener("input", (e) => {
+      this._search = e.target.value;
+      if (this._searchTimer) clearTimeout(this._searchTimer);
+      this._searchTimer = setTimeout(() => this._render(), 140);
+    });
+
+    root.getElementById("group-filter")?.addEventListener("change", (e) => {
+      if (this._tab === "changelog") {
+        this._categoryFilter = e.target.value;
+      } else {
+        this._sectionFilter = e.target.value;
+      }
+      this._render();
+    });
+
+    root.getElementById("btn-pinned-only")?.addEventListener("click", () => {
+      this._pinnedOnly = !this._pinnedOnly;
+      this._render();
+    });
+
+    root.getElementById("btn-clear-filters")?.addEventListener("click", () => {
+      this._clearFilters();
+    });
+
+    root.querySelectorAll("[data-tag-chip]").forEach((chip) => {
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const tag = chip.dataset.tagChip;
+        this._tagFilter = this._tagFilter === tag ? "" : tag;
+        this._render();
+      });
+    });
+
+    root.querySelectorAll("[data-entity-chip]").forEach((chip) => {
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._openMoreInfo(chip.dataset.entityChip);
+      });
+    });
+
+    root.querySelectorAll("[data-internal-href]").forEach((link) => {
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._navigateInternal(link.dataset.internalHref);
+      });
+    });
+
+    root.querySelectorAll("[data-toggle-entry]").forEach((hdr) => {
+      hdr.addEventListener("click", () => {
+        const id = hdr.dataset.toggleEntry;
+        if (this._expandedIds.has(id)) {
+          this._expandedIds.delete(id);
+        } else {
+          this._expandedIds.add(id);
+        }
+        this._render();
+      });
+    });
+
+    root.querySelectorAll("[data-action]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const { action, kind, id } = btn.dataset;
+        const item = this._findItem(kind, id);
+        if (!item) return;
+        if (action === "pin") this._togglePin(kind, item);
+        if (action === "edit") this._openModal(kind, item);
+        if (action === "delete") this._deleteItem(kind, item);
+      });
+    });
+
+    // Modal events
+    const backdrop = root.getElementById("modal-backdrop");
+    backdrop?.addEventListener("click", (e) => {
+      if (e.target === backdrop) {
+        this._modal = null;
+        this._render();
+      }
+    });
+    root.getElementById("modal-close")?.addEventListener("click", () => {
+      this._modal = null;
+      this._render();
+    });
+    root.getElementById("modal-cancel")?.addEventListener("click", () => {
+      this._modal = null;
+      this._render();
+    });
+    root.getElementById("modal-save")?.addEventListener("click", () => {
+      this._syncDraftFromForm();
+      this._saveModal();
+    });
+    root.getElementById("tab-write")?.addEventListener("click", () => {
+      this._syncDraftFromForm();
+      this._modal.preview = false;
+      this._render();
+    });
+    root.getElementById("tab-preview")?.addEventListener("click", () => {
+      this._syncDraftFromForm();
+      this._modal.preview = true;
+      this._render();
+    });
+    root.querySelectorAll("[data-suggest-tag]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._syncDraftFromForm();
+        const tag = btn.dataset.suggestTag;
+        const existing = parseTagsInput(this._modal.draft.tags);
+        if (!existing.includes(tag)) existing.push(tag);
+        this._modal.draft.tags = existing.join(", ");
+        this._render();
+      });
+    });
+  }
+}
+
+if (!customElements.get("ha-self-docs-panel")) {
+  customElements.define("ha-self-docs-panel", HaSelfDocsPanel);
+}

@@ -1,0 +1,230 @@
+add_changelog:
+  name: Add changelog entry
+  description: Add a new dated changelog entry to HA Self Docs.
+  fields:
+    title:
+      name: Title
+      description: Short headline describing the change.
+      required: true
+      example: "Porch Motion Light Timeout"
+      selector:
+        text:
+    body:
+      name: Body (Markdown)
+      description: Markdown description of what changed and why.
+      default: ""
+      selector:
+        text:
+          multiline: true
+    category:
+      name: Category
+      description: Primary category bucket for the entry.
+      default: "Other"
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "Automation"
+            - "Template / Helper"
+            - "Dashboard"
+            - "Integration"
+            - "YAML"
+            - "Network / Hardware"
+            - "Fix"
+            - "Other"
+    date:
+      name: Date
+      description: Optional entry date in YYYY-MM-DD format (defaults to today).
+      example: "2026-01-15"
+      selector:
+        text:
+    tags:
+      name: Tags
+      description: Multi-label tags (list or comma-separated string).
+      example: "lighting, motion, porch"
+      selector:
+        object:
+    entities:
+      name: Related entities
+      description: Related entity IDs (list or comma/newline-separated string).
+      example:
+        - light.porch_light
+      selector:
+        object:
+    edit_links:
+      name: Edit links
+      description: Optional links as objects ({label, url}) or 'Label | /url' lines.
+      selector:
+        object:
+    pinned:
+      name: Pin entry
+      description: Pin this entry to the top of the Changelog.
+      default: false
+      selector:
+        boolean:
+    id:
+      name: Custom ID
+      description: Optional custom identifier (auto-generated if omitted).
+      selector:
+        text:
+
+update_changelog:
+  name: Update changelog entry
+  description: Update fields on an existing changelog entry by ID.
+  fields:
+    id:
+      name: Entry ID
+      description: Identifier of the changelog entry to update.
+      required: true
+      selector:
+        text:
+    title:
+      name: Title
+      selector:
+        text:
+    body:
+      name: Body (Markdown)
+      selector:
+        text:
+          multiline: true
+    category:
+      name: Category
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "Automation"
+            - "Template / Helper"
+            - "Dashboard"
+            - "Integration"
+            - "YAML"
+            - "Network / Hardware"
+            - "Fix"
+            - "Other"
+    date:
+      name: Date
+      selector:
+        text:
+    tags:
+      name: Tags
+      selector:
+        object:
+    entities:
+      name: Related entities
+      selector:
+        object:
+    edit_links:
+      name: Edit links
+      selector:
+        object:
+    pinned:
+      name: Pin entry
+      selector:
+        boolean:
+
+delete_changelog:
+  name: Delete changelog entry
+  description: Permanently delete a changelog entry by ID.
+  fields:
+    id:
+      name: Entry ID
+      description: Identifier of the changelog entry to delete.
+      required: true
+      selector:
+        text:
+
+save_doc:
+  name: Save reference doc
+  description: Create or update (upsert) a reference documentation page by ID or slugified title.
+  fields:
+    title:
+      name: Title
+      description: Title of the reference documentation page.
+      required: true
+      example: "Presence Detection Overview"
+      selector:
+        text:
+    content:
+      name: Content (Markdown)
+      description: Markdown body of the reference doc.
+      default: ""
+      selector:
+        text:
+          multiline: true
+    section:
+      name: Section
+      description: Reference section grouping.
+      default: "General"
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "Automation Flows"
+            - "Template Helpers"
+            - "Integrations"
+            - "YAML Customizations"
+            - "Hardware & Network"
+            - "General"
+    id:
+      name: Doc ID / Slug
+      description: Optional explicit slug ID (derived from title if omitted).
+      selector:
+        text:
+    tags:
+      name: Tags
+      selector:
+        object:
+    entities:
+      name: Related entities
+      selector:
+        object:
+    edit_links:
+      name: Edit links
+      selector:
+        object:
+    pinned:
+      name: Pin doc
+      default: false
+      selector:
+        boolean:
+
+delete_doc:
+  name: Delete reference doc
+  description: Permanently delete a reference documentation page by ID.
+  fields:
+    id:
+      name: Doc ID
+      description: Slug ID of the doc to delete.
+      required: true
+      selector:
+        text:
+
+get_entries:
+  name: Query changelog & docs
+  description: Search and filter HA Self Docs entries and return the results.
+  fields:
+    kind:
+      name: Kind
+      default: "all"
+      selector:
+        select:
+          options:
+            - "all"
+            - "changelog"
+            - "docs"
+    category:
+      name: Category
+      selector:
+        text:
+    section:
+      name: Section
+      selector:
+        text:
+    tag:
+      name: Tag
+      selector:
+        text:
+    search:
+      name: Search text
+      selector:
+        text:

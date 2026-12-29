@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up HA Self Docs",
+        "description": "Configure the Self Docs sidebar panel. All changelog entries and reference docs are stored privately inside Home Assistant's local .storage directory.",
+        "data": {
+          "sidebar_title": "Sidebar title",
+          "sidebar_icon": "Sidebar icon",
+          "require_admin": "Restrict panel and edits to admins only"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured. Only a single instance of HA Self Docs is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Self Docs Options",
+        "description": "Update how the Self Docs panel appears in your Home Assistant sidebar.",
+        "data": {
+          "sidebar_title": "Sidebar title",
+          "sidebar_icon": "Sidebar icon",
+          "require_admin": "Restrict panel and edits to admins only"
+        }
+      }
+    }
+  }
+}
