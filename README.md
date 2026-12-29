@@ -20,6 +20,17 @@ A lightweight, native-themed **Changelog & Reference Documentation** sidebar pan
 - **Native Home Assistant Services** — Automations and AI assistants can log entries cleanly without editing Lovelace YAML/JSON.
 - **100% Private Local Storage** — Stored in `/config/.storage/ha_self_docs` (automatically included in Home Assistant backups). Nothing is sent outside your instance.
 
+## Screenshots
+
+### Changelog
+![HA Self Docs — Changelog tab](docs/screenshots/changelog.png)
+
+### Reference Docs
+![HA Self Docs — Docs tab](docs/screenshots/docs.png)
+
+### Roadmap
+![HA Self Docs — Roadmap tab](docs/screenshots/roadmap.png)
+
 ## Installation (Home Assistant Marketplace / HACS)
 
 1. In Home Assistant, open **Settings → Marketplace** (or **HACS**).
