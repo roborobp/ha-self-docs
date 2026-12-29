@@ -10,7 +10,8 @@ A lightweight, native-themed **Changelog & Reference Documentation** sidebar pan
 
 - **Dedicated Sidebar Panel (`Self Docs`)** — Full-width custom Web Component matching your Home Assistant light/dark theme.
 - **Changelog Tab** — Reverse-chronological entries grouped by date (`YYYY-MM-DD`) with collapsible accordions, pinning, category badges, and clickable tag chips.
-- **Docs Tab** — Organized reference pages grouped by section (`Automation Flows`, `Template Helpers`, `Integrations`, `YAML Customizations`, `Hardware & Network`, `General`).
+- **Docs Tab** — Organized reference pages grouped by collapsible section (`Automation Flows`, `Template Helpers`, `Integrations`, `YAML Customizations`, `Hardware & Network`, `General`) with a top **Pinned** section.
+- **Roadmap Tab** — Capture future ideas and track work in progress grouped by collapsible status (`In Progress`, `Idea`, `Blocked`, `Done`) with priority pills (`High`, `Medium`, `Low`), pinning, and a 1-click **Complete & Log to Changelog** button.
 - **Interactive Entity Chips & Quick-Edit Links** — Click any linked entity in a changelog entry or reference doc to open its native Home Assistant **More Info** dialog (live state, history, and controls), or jump straight into an automation/script/helper editor via internal links (`/config/automation/edit/...`).
 - **Instant Search, Categories & Tags** — Filter by free-text search, category/section dropdown, multi-label tag chips, or pinned items.
 - **Safe Markdown Renderer** — Supports headings, bold/italic/strikethrough, lists, tables, blockquotes, links, inline code, and fenced code blocks. Raw Jinja (`{{ }}`, `{% %}`) renders literally without template errors.
@@ -36,7 +37,11 @@ A lightweight, native-themed **Changelog & Reference Documentation** sidebar pan
 | `ha_self_docs.delete_changelog` | Delete a changelog entry by `id` |
 | `ha_self_docs.save_doc` | Create or update (upsert) a reference doc by `id` (or slugified `title`) |
 | `ha_self_docs.delete_doc` | Delete a reference doc by `id` |
-| `ha_self_docs.get_entries` | Query/filter changelog entries and docs (supports response data) |
+| `ha_self_docs.add_roadmap` | Add a future idea or in-progress item to the Roadmap tab |
+| `ha_self_docs.update_roadmap` | Update an existing roadmap item by `id` |
+| `ha_self_docs.delete_roadmap` | Delete a roadmap item by `id` |
+| `ha_self_docs.promote_roadmap` | Copy a roadmap item into the Changelog and mark it `Done` (or remove it) |
+| `ha_self_docs.get_entries` | Query/filter changelog entries, docs, and roadmap items (supports response data) |
 
 ### Example: Add a Changelog Entry
 
@@ -78,6 +83,24 @@ data:
     1. Companion App GPS (`home` / `not_home`)
     2. Router Wi-Fi tracker (fast arrival)
     3. BLE beacon (room-level fallback)
+```
+
+### Example: Add a Roadmap Item
+
+```yaml
+action: ha_self_docs.add_roadmap
+data:
+  title: "Automatic Porch Light Dimming"
+  status: "Idea"
+  priority: "Medium"
+  category: "Automation"
+  tags:
+    - lighting
+    - porch
+  entities:
+    - light.porch_light
+  notes: |
+    Dim porch light to **30%** after midnight when no motion is detected.
 ```
 
 ## Storage & Privacy

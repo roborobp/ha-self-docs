@@ -199,8 +199,197 @@ delete_doc:
       selector:
         text:
 
+add_roadmap:
+  name: Add roadmap item
+  description: Add a future idea or in-progress project to the Roadmap tab.
+  fields:
+    title:
+      name: Title
+      description: Short headline describing the idea or project.
+      required: true
+      example: "Automatic Porch Light Dimming"
+      selector:
+        text:
+    notes:
+      name: Notes (Markdown)
+      description: Markdown notes, plan details, or blockers.
+      default: ""
+      selector:
+        text:
+          multiline: true
+    status:
+      name: Status
+      description: Current status of the roadmap item.
+      default: "Idea"
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "In Progress"
+            - "Idea"
+            - "Blocked"
+            - "Done"
+    priority:
+      name: Priority
+      description: Priority level for the roadmap item.
+      default: "Medium"
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "High"
+            - "Medium"
+            - "Low"
+    category:
+      name: Category
+      description: Primary category bucket (carried over if promoted to Changelog).
+      default: "Other"
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "Automation"
+            - "Template / Helper"
+            - "Dashboard"
+            - "Integration"
+            - "YAML"
+            - "Network / Hardware"
+            - "Fix"
+            - "Other"
+    tags:
+      name: Tags
+      description: Multi-label tags (list or comma-separated string).
+      example: "lighting, porch"
+      selector:
+        object:
+    entities:
+      name: Related entities
+      description: Related entity IDs (list or comma/newline-separated string).
+      example:
+        - light.porch_light
+      selector:
+        object:
+    edit_links:
+      name: Edit links
+      description: Optional links as objects ({label, url}) or 'Label | /url' lines.
+      selector:
+        object:
+    pinned:
+      name: Pin item
+      description: Pin this item to the top of the Roadmap.
+      default: false
+      selector:
+        boolean:
+    id:
+      name: Custom ID
+      description: Optional custom identifier (auto-generated if omitted).
+      selector:
+        text:
+
+update_roadmap:
+  name: Update roadmap item
+  description: Update fields on an existing roadmap item by ID.
+  fields:
+    id:
+      name: Item ID
+      description: Identifier of the roadmap item to update.
+      required: true
+      selector:
+        text:
+    title:
+      name: Title
+      selector:
+        text:
+    notes:
+      name: Notes (Markdown)
+      selector:
+        text:
+          multiline: true
+    status:
+      name: Status
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "In Progress"
+            - "Idea"
+            - "Blocked"
+            - "Done"
+    priority:
+      name: Priority
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "High"
+            - "Medium"
+            - "Low"
+    category:
+      name: Category
+      selector:
+        select:
+          custom_value: true
+          options:
+            - "Automation"
+            - "Template / Helper"
+            - "Dashboard"
+            - "Integration"
+            - "YAML"
+            - "Network / Hardware"
+            - "Fix"
+            - "Other"
+    tags:
+      name: Tags
+      selector:
+        object:
+    entities:
+      name: Related entities
+      selector:
+        object:
+    edit_links:
+      name: Edit links
+      selector:
+        object:
+    pinned:
+      name: Pin item
+      selector:
+        boolean:
+
+delete_roadmap:
+  name: Delete roadmap item
+  description: Permanently delete a roadmap item by ID.
+  fields:
+    id:
+      name: Item ID
+      description: Identifier of the roadmap item to delete.
+      required: true
+      selector:
+        text:
+
+promote_roadmap:
+  name: Complete roadmap item & log to changelog
+  description: Copy a roadmap item into the Changelog and mark it Done (or remove it).
+  fields:
+    id:
+      name: Item ID
+      description: Identifier of the roadmap item to promote.
+      required: true
+      selector:
+        text:
+    date:
+      name: Date
+      description: Optional changelog entry date in YYYY-MM-DD format (defaults to today).
+      selector:
+        text:
+    mark_done:
+      name: Keep as Done
+      description: When true, keeps the item under Done; when false, removes it from Roadmap.
+      default: true
+      selector:
+        boolean:
+
 get_entries:
-  name: Query changelog & docs
+  name: Query changelog, docs & roadmap
   description: Search and filter HA Self Docs entries and return the results.
   fields:
     kind:
@@ -212,12 +401,21 @@ get_entries:
             - "all"
             - "changelog"
             - "docs"
+            - "roadmap"
     category:
       name: Category
       selector:
         text:
     section:
       name: Section
+      selector:
+        text:
+    status:
+      name: Status
+      selector:
+        text:
+    priority:
+      name: Priority
       selector:
         text:
     tag:

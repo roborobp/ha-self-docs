@@ -21,6 +21,10 @@ SERVICE_UPDATE_CHANGELOG = "update_changelog"
 SERVICE_DELETE_CHANGELOG = "delete_changelog"
 SERVICE_SAVE_DOC = "save_doc"
 SERVICE_DELETE_DOC = "delete_doc"
+SERVICE_ADD_ROADMAP = "add_roadmap"
+SERVICE_UPDATE_ROADMAP = "update_roadmap"
+SERVICE_DELETE_ROADMAP = "delete_roadmap"
+SERVICE_PROMOTE_ROADMAP = "promote_roadmap"
 SERVICE_GET_ENTRIES = "get_entries"
 
 ALL_SERVICES = (
@@ -29,6 +33,10 @@ ALL_SERVICES = (
     SERVICE_DELETE_CHANGELOG,
     SERVICE_SAVE_DOC,
     SERVICE_DELETE_DOC,
+    SERVICE_ADD_ROADMAP,
+    SERVICE_UPDATE_ROADMAP,
+    SERVICE_DELETE_ROADMAP,
+    SERVICE_PROMOTE_ROADMAP,
     SERVICE_GET_ENTRIES,
 )
 
@@ -75,11 +83,53 @@ SAVE_DOC_SCHEMA = vol.Schema(
     }
 )
 
+ADD_ROADMAP_SCHEMA = vol.Schema(
+    {
+        vol.Required("title"): cv.string,
+        vol.Optional("notes", default=""): cv.string,
+        vol.Optional("status", default="Idea"): cv.string,
+        vol.Optional("priority", default="Medium"): cv.string,
+        vol.Optional("category", default="Other"): cv.string,
+        vol.Optional("tags"): vol.Any([cv.string], cv.string),
+        vol.Optional("entities"): vol.Any([cv.string], cv.string),
+        vol.Optional("edit_links"): vol.Any(list, cv.string),
+        vol.Optional("pinned", default=False): cv.boolean,
+        vol.Optional("id"): cv.string,
+    }
+)
+
+UPDATE_ROADMAP_SCHEMA = vol.Schema(
+    {
+        vol.Required("id"): cv.string,
+        vol.Optional("title"): cv.string,
+        vol.Optional("notes"): cv.string,
+        vol.Optional("status"): cv.string,
+        vol.Optional("priority"): cv.string,
+        vol.Optional("category"): cv.string,
+        vol.Optional("tags"): vol.Any([cv.string], cv.string),
+        vol.Optional("entities"): vol.Any([cv.string], cv.string),
+        vol.Optional("edit_links"): vol.Any(list, cv.string),
+        vol.Optional("pinned"): cv.boolean,
+    }
+)
+
+PROMOTE_ROADMAP_SCHEMA = vol.Schema(
+    {
+        vol.Required("id"): cv.string,
+        vol.Optional("date"): cv.string,
+        vol.Optional("mark_done", default=True): cv.boolean,
+    }
+)
+
 GET_ENTRIES_SCHEMA = vol.Schema(
     {
-        vol.Optional("kind", default="all"): vol.In(["all", "changelog", "docs"]),
+        vol.Optional("kind", default="all"): vol.In(
+            ["all", "changelog", "docs", "roadmap"]
+        ),
         vol.Optional("category"): cv.string,
         vol.Optional("section"): cv.string,
+        vol.Optional("status"): cv.string,
+        vol.Optional("priority"): cv.string,
         vol.Optional("tag"): cv.string,
         vol.Optional("search"): cv.string,
     }
@@ -165,11 +215,72 @@ def async_register_services(hass: HomeAssistant) -> None:
         except KeyError as err:
             raise HomeAssistantError(str(err)) from err
 
+    async def handle_add_roadmap(call: ServiceCall) -> ServiceResponse:
+        try:
+            item = await _get_store(hass).async_add_roadmap(
+                title=call.data["title"],
+                notes=call.data.get("notes", ""),
+                status=call.data.get("status", "Idea"),
+                priority=call.data.get("priority", "Medium"),
+                category=call.data.get("category", "Other"),
+                tags=call.data.get("tags"),
+                entities=call.data.get("entities"),
+                edit_links=call.data.get("edit_links"),
+                pinned=call.data.get("pinned", False),
+                item_id=call.data.get("id"),
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        return {"item": item}
+
+    async def handle_update_roadmap(call: ServiceCall) -> ServiceResponse:
+        updates = {
+            k: call.data[k]
+            for k in (
+                "title",
+                "notes",
+                "status",
+                "priority",
+                "category",
+                "tags",
+                "entities",
+                "edit_links",
+                "pinned",
+            )
+            if k in call.data
+        }
+        try:
+            item = await _get_store(hass).async_update_roadmap(
+                call.data["id"], **updates
+            )
+        except (KeyError, ValueError) as err:
+            raise HomeAssistantError(str(err)) from err
+        return {"item": item}
+
+    async def handle_delete_roadmap(call: ServiceCall) -> None:
+        try:
+            await _get_store(hass).async_delete_roadmap(call.data["id"])
+        except KeyError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def handle_promote_roadmap(call: ServiceCall) -> ServiceResponse:
+        try:
+            result = await _get_store(hass).async_promote_roadmap(
+                call.data["id"],
+                date=call.data.get("date"),
+                mark_done=call.data.get("mark_done", True),
+            )
+        except KeyError as err:
+            raise HomeAssistantError(str(err)) from err
+        return result
+
     async def handle_get_entries(call: ServiceCall) -> ServiceResponse:
         return await _get_store(hass).async_query(
             kind=call.data.get("kind", "all"),
             category=call.data.get("category"),
             section=call.data.get("section"),
+            status=call.data.get("status"),
+            priority=call.data.get("priority"),
             tag=call.data.get("tag"),
             search=call.data.get("search"),
         )
@@ -206,6 +317,33 @@ def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_DELETE_DOC,
         handle_delete_doc,
         schema=DELETE_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_ROADMAP,
+        handle_add_roadmap,
+        schema=ADD_ROADMAP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_ROADMAP,
+        handle_update_roadmap,
+        schema=UPDATE_ROADMAP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DELETE_ROADMAP,
+        handle_delete_roadmap,
+        schema=DELETE_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_PROMOTE_ROADMAP,
+        handle_promote_roadmap,
+        schema=PROMOTE_ROADMAP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
         DOMAIN,

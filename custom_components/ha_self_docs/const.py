@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "ha_self_docs"
-VERSION = "0.1.4"
+VERSION = "0.2.0"
 
 STORAGE_KEY = "ha_self_docs"
 STORAGE_VERSION = 1
@@ -40,6 +40,19 @@ DEFAULT_DOC_SECTIONS: list[str] = [
     "YAML Customizations",
     "Hardware & Network",
     "General",
+]
+
+DEFAULT_ROADMAP_STATUSES: list[str] = [
+    "In Progress",
+    "Idea",
+    "Blocked",
+    "Done",
+]
+
+DEFAULT_ROADMAP_PRIORITIES: list[str] = [
+    "High",
+    "Medium",
+    "Low",
 ]
 
 DATA_STORE = "store"

@@ -15,6 +15,8 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DEFAULT_CATEGORIES,
     DEFAULT_DOC_SECTIONS,
+    DEFAULT_ROADMAP_PRIORITIES,
+    DEFAULT_ROADMAP_STATUSES,
     EVENT_UPDATED,
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -117,8 +119,11 @@ def _default_data() -> dict[str, Any]:
     return {
         "changelog": [],
         "docs": [],
+        "roadmap": [],
         "categories": list(DEFAULT_CATEGORIES),
         "doc_sections": list(DEFAULT_DOC_SECTIONS),
+        "roadmap_statuses": list(DEFAULT_ROADMAP_STATUSES),
+        "roadmap_priorities": list(DEFAULT_ROADMAP_PRIORITIES),
     }
 
 
@@ -143,11 +148,19 @@ class SelfDocsStore:
                 self._data = {
                     "changelog": list(stored.get("changelog", [])),
                     "docs": list(stored.get("docs", [])),
+                    "roadmap": list(stored.get("roadmap", [])),
                     "categories": list(
                         stored.get("categories") or DEFAULT_CATEGORIES
                     ),
                     "doc_sections": list(
                         stored.get("doc_sections") or DEFAULT_DOC_SECTIONS
+                    ),
+                    "roadmap_statuses": list(
+                        stored.get("roadmap_statuses") or DEFAULT_ROADMAP_STATUSES
+                    ),
+                    "roadmap_priorities": list(
+                        stored.get("roadmap_priorities")
+                        or DEFAULT_ROADMAP_PRIORITIES
                     ),
                 }
             else:
@@ -188,6 +201,25 @@ class SelfDocsStore:
             ),
         )
 
+    def _sort_roadmap(self) -> list[dict[str, Any]]:
+        """Return roadmap items sorted by status, pinned, priority, then title."""
+        status_rank = {
+            name: idx for idx, name in enumerate(self._data["roadmap_statuses"])
+        }
+        priority_rank = {
+            name: idx
+            for idx, name in enumerate(self._data["roadmap_priorities"])
+        }
+        return sorted(
+            self._data["roadmap"],
+            key=lambda item: (
+                status_rank.get(item.get("status", ""), 999),
+                0 if item.get("pinned") else 1,
+                priority_rank.get(item.get("priority", ""), 999),
+                item.get("title", "").lower(),
+            ),
+        )
+
     async def async_get_all(self) -> dict[str, Any]:
         """Return a deep copy of all stored data plus sorted entries."""
         if not self._loaded:
@@ -196,8 +228,11 @@ class SelfDocsStore:
             return {
                 "changelog": deepcopy(self._sort_changelog()),
                 "docs": deepcopy(self._sort_docs()),
+                "roadmap": deepcopy(self._sort_roadmap()),
                 "categories": list(self._data["categories"]),
                 "doc_sections": list(self._data["doc_sections"]),
+                "roadmap_statuses": list(self._data["roadmap_statuses"]),
+                "roadmap_priorities": list(self._data["roadmap_priorities"]),
             }
 
     async def async_add_changelog(
@@ -372,16 +407,168 @@ class SelfDocsStore:
             await self._async_save_unlocked("delete_doc", doc_id)
             return True
 
+    async def async_add_roadmap(
+        self,
+        *,
+        title: str,
+        notes: str = "",
+        status: str = "Idea",
+        priority: str = "Medium",
+        category: str = "Other",
+        tags: list[str] | str | None = None,
+        entities: list[str] | str | None = None,
+        edit_links: list[dict[str, Any] | str] | str | None = None,
+        pinned: bool = False,
+        item_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create and store a new roadmap item."""
+        if not self._loaded:
+            await self.async_load()
+        clean_title = title.strip()
+        if not clean_title:
+            raise ValueError("Roadmap title is required")
+
+        now_iso = dt_util.now().isoformat()
+        async with self._lock:
+            new_id = item_id.strip() if item_id else uuid.uuid4().hex[:12]
+            existing_ids = {i["id"] for i in self._data["roadmap"]}
+            if new_id in existing_ids:
+                new_id = f"{slugify_id(new_id)}-{uuid.uuid4().hex[:6]}"
+
+            item: dict[str, Any] = {
+                "id": new_id,
+                "title": clean_title,
+                "notes": notes or "",
+                "status": (status or "Idea").strip() or "Idea",
+                "priority": (priority or "Medium").strip() or "Medium",
+                "category": (category or "Other").strip() or "Other",
+                "tags": normalize_tags(tags),
+                "entities": normalize_entities(entities),
+                "edit_links": normalize_edit_links(edit_links),
+                "pinned": bool(pinned),
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            }
+            self._data["roadmap"].append(item)
+            await self._async_save_unlocked("add_roadmap", new_id)
+            return deepcopy(item)
+
+    async def async_update_roadmap(
+        self,
+        item_id: str,
+        **updates: Any,
+    ) -> dict[str, Any]:
+        """Update an existing roadmap item by ID."""
+        if not self._loaded:
+            await self.async_load()
+        async with self._lock:
+            target = next(
+                (i for i in self._data["roadmap"] if i.get("id") == item_id),
+                None,
+            )
+            if target is None:
+                raise KeyError(f"Roadmap item '{item_id}' not found")
+
+            if "title" in updates and updates["title"] is not None:
+                clean_title = str(updates["title"]).strip()
+                if not clean_title:
+                    raise ValueError("Roadmap title cannot be empty")
+                target["title"] = clean_title
+            if "notes" in updates and updates["notes"] is not None:
+                target["notes"] = str(updates["notes"])
+            if "status" in updates and updates["status"] is not None:
+                target["status"] = str(updates["status"]).strip() or "Idea"
+            if "priority" in updates and updates["priority"] is not None:
+                target["priority"] = str(updates["priority"]).strip() or "Medium"
+            if "category" in updates and updates["category"] is not None:
+                target["category"] = str(updates["category"]).strip() or "Other"
+            if "tags" in updates and updates["tags"] is not None:
+                target["tags"] = normalize_tags(updates["tags"])
+            if "entities" in updates and updates["entities"] is not None:
+                target["entities"] = normalize_entities(updates["entities"])
+            if "edit_links" in updates and updates["edit_links"] is not None:
+                target["edit_links"] = normalize_edit_links(updates["edit_links"])
+            if "pinned" in updates and updates["pinned"] is not None:
+                target["pinned"] = bool(updates["pinned"])
+
+            target["updated_at"] = dt_util.now().isoformat()
+            await self._async_save_unlocked("update_roadmap", item_id)
+            return deepcopy(target)
+
+    async def async_delete_roadmap(self, item_id: str) -> bool:
+        """Delete a roadmap item by ID."""
+        if not self._loaded:
+            await self.async_load()
+        async with self._lock:
+            before = len(self._data["roadmap"])
+            self._data["roadmap"] = [
+                i for i in self._data["roadmap"] if i.get("id") != item_id
+            ]
+            if len(self._data["roadmap"]) == before:
+                raise KeyError(f"Roadmap item '{item_id}' not found")
+            await self._async_save_unlocked("delete_roadmap", item_id)
+            return True
+
+    async def async_promote_roadmap(
+        self,
+        item_id: str,
+        *,
+        date: str | None = None,
+        mark_done: bool = True,
+    ) -> dict[str, Any]:
+        """Log a roadmap item into the changelog and mark it Done or remove it."""
+        if not self._loaded:
+            await self.async_load()
+        now_iso = dt_util.now().isoformat()
+        async with self._lock:
+            target = next(
+                (i for i in self._data["roadmap"] if i.get("id") == item_id),
+                None,
+            )
+            if target is None:
+                raise KeyError(f"Roadmap item '{item_id}' not found")
+
+            new_entry_id = uuid.uuid4().hex[:12]
+            entry: dict[str, Any] = {
+                "id": new_entry_id,
+                "date": _normalize_date(date),
+                "title": target["title"],
+                "category": target.get("category", "Other") or "Other",
+                "tags": list(target.get("tags", [])),
+                "body": target.get("notes", ""),
+                "entities": list(target.get("entities", [])),
+                "edit_links": deepcopy(target.get("edit_links", [])),
+                "pinned": False,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            }
+            self._data["changelog"].append(entry)
+
+            if mark_done:
+                target["status"] = "Done"
+                target["updated_at"] = now_iso
+                promoted_roadmap = deepcopy(target)
+            else:
+                self._data["roadmap"] = [
+                    i for i in self._data["roadmap"] if i.get("id") != item_id
+                ]
+                promoted_roadmap = None
+
+            await self._async_save_unlocked("promote_roadmap", item_id)
+            return {"entry": deepcopy(entry), "roadmap_item": promoted_roadmap}
+
     async def async_query(
         self,
         *,
         kind: str = "all",
         category: str | None = None,
         section: str | None = None,
+        status: str | None = None,
+        priority: str | None = None,
         tag: str | None = None,
         search: str | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
-        """Filter changelog entries and/or docs."""
+        """Filter changelog entries, docs, and/or roadmap items."""
         data = await self.async_get_all()
         norm_tag = tag.strip().lstrip("#").lower() if tag else None
         norm_search = search.strip().lower() if search else None
@@ -395,6 +582,8 @@ class SelfDocsStore:
                     item.get(body_key, ""),
                     item.get("category", ""),
                     item.get("section", ""),
+                    item.get("status", ""),
+                    item.get("priority", ""),
                     " ".join(item.get("tags", [])),
                     " ".join(item.get("entities", [])),
                 ]
@@ -423,7 +612,22 @@ class SelfDocsStore:
                     continue
                 docs_out.append(doc)
 
-        return {"changelog": changelog_out, "docs": docs_out}
+        roadmap_out: list[dict[str, Any]] = []
+        if kind in ("all", "roadmap"):
+            for item in data["roadmap"]:
+                if status and item.get("status", "").lower() != status.lower():
+                    continue
+                if priority and item.get("priority", "").lower() != priority.lower():
+                    continue
+                if category and item.get("category", "").lower() != category.lower():
+                    continue
+                if norm_tag and norm_tag not in item.get("tags", []):
+                    continue
+                if not _matches_search(item, "notes"):
+                    continue
+                roadmap_out.append(item)
+
+        return {"changelog": changelog_out, "docs": docs_out, "roadmap": roadmap_out}
 
     async def async_export_markdown(self) -> str:
         """Export the full changelog and reference docs as Markdown."""
@@ -505,6 +709,42 @@ class SelfDocsStore:
                     links_str = " · ".join(
                         f"[{lnk['label']}]({lnk['url']})"
                         for lnk in doc["edit_links"]
+                    )
+                    lines.append(f"**Links:** {links_str}")
+                    lines.append("")
+
+        lines.extend(["---", "", "## Roadmap", ""])
+        if not data["roadmap"]:
+            lines.append("_No roadmap items yet._")
+            lines.append("")
+        else:
+            current_status: str | None = None
+            for item in data["roadmap"]:
+                st = item.get("status", "Idea")
+                if st != current_status:
+                    current_status = st
+                    lines.append(f"### {st}")
+                    lines.append("")
+                pin_prefix = "📌 " if item.get("pinned") else ""
+                prio = item.get("priority", "Medium")
+                cat = item.get("category", "Other")
+                lines.append(f"#### {pin_prefix}{item['title']} (`{prio}` · `{cat}`)")
+                lines.append("")
+                if item.get("tags"):
+                    tag_str = " ".join(f"`#{t}`" for t in item["tags"])
+                    lines.append(f"**Tags:** {tag_str}")
+                    lines.append("")
+                if item.get("entities"):
+                    ent_str = ", ".join(f"`{e}`" for e in item["entities"])
+                    lines.append(f"**Entities:** {ent_str}")
+                    lines.append("")
+                if item.get("notes"):
+                    lines.append(item["notes"].rstrip())
+                    lines.append("")
+                if item.get("edit_links"):
+                    links_str = " · ".join(
+                        f"[{lnk['label']}]({lnk['url']})"
+                        for lnk in item["edit_links"]
                     )
                     lines.append(f"**Links:** {links_str}")
                     lines.append("")

@@ -61,6 +61,10 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_delete_changelog)
     websocket_api.async_register_command(hass, ws_save_doc)
     websocket_api.async_register_command(hass, ws_delete_doc)
+    websocket_api.async_register_command(hass, ws_add_roadmap)
+    websocket_api.async_register_command(hass, ws_update_roadmap)
+    websocket_api.async_register_command(hass, ws_delete_roadmap)
+    websocket_api.async_register_command(hass, ws_promote_roadmap)
     websocket_api.async_register_command(hass, ws_export_markdown)
     domain_data[DATA_WS_REGISTERED] = True
 
@@ -249,6 +253,149 @@ async def ws_delete_doc(
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
         return
     connection.send_result(msg["id"], {"deleted": msg["doc_id"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/add_roadmap",
+        vol.Required("title"): str,
+        vol.Optional("notes", default=""): str,
+        vol.Optional("status", default="Idea"): str,
+        vol.Optional("priority", default="Medium"): str,
+        vol.Optional("category", default="Other"): str,
+        vol.Optional("tags", default=[]): vol.Any(list, str),
+        vol.Optional("entities", default=[]): vol.Any(list, str),
+        vol.Optional("edit_links", default=[]): vol.Any(list, str),
+        vol.Optional("pinned", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_add_roadmap(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create a roadmap item."""
+    if not _check_access(hass, connection, msg, is_write=True):
+        return
+    try:
+        item = await _get_store(hass).async_add_roadmap(
+            title=msg["title"],
+            notes=msg.get("notes", ""),
+            status=msg.get("status", "Idea"),
+            priority=msg.get("priority", "Medium"),
+            category=msg.get("category", "Other"),
+            tags=msg.get("tags"),
+            entities=msg.get("entities"),
+            edit_links=msg.get("edit_links"),
+            pinned=msg.get("pinned", False),
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    connection.send_result(msg["id"], {"item": item})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/update_roadmap",
+        vol.Required("item_id"): str,
+        vol.Optional("title"): str,
+        vol.Optional("notes"): str,
+        vol.Optional("status"): str,
+        vol.Optional("priority"): str,
+        vol.Optional("category"): str,
+        vol.Optional("tags"): vol.Any(list, str),
+        vol.Optional("entities"): vol.Any(list, str),
+        vol.Optional("edit_links"): vol.Any(list, str),
+        vol.Optional("pinned"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_update_roadmap(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Update an existing roadmap item."""
+    if not _check_access(hass, connection, msg, is_write=True):
+        return
+    updates = {
+        key: msg[key]
+        for key in (
+            "title",
+            "notes",
+            "status",
+            "priority",
+            "category",
+            "tags",
+            "entities",
+            "edit_links",
+            "pinned",
+        )
+        if key in msg
+    }
+    try:
+        item = await _get_store(hass).async_update_roadmap(msg["item_id"], **updates)
+    except KeyError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    connection.send_result(msg["id"], {"item": item})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/delete_roadmap",
+        vol.Required("item_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_delete_roadmap(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a roadmap item."""
+    if not _check_access(hass, connection, msg, is_write=True):
+        return
+    try:
+        await _get_store(hass).async_delete_roadmap(msg["item_id"])
+    except KeyError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
+        return
+    connection.send_result(msg["id"], {"deleted": msg["item_id"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/promote_roadmap",
+        vol.Required("item_id"): str,
+        vol.Optional("date"): vol.Any(str, None),
+        vol.Optional("mark_done", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_promote_roadmap(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Promote a roadmap item into the changelog."""
+    if not _check_access(hass, connection, msg, is_write=True):
+        return
+    try:
+        result = await _get_store(hass).async_promote_roadmap(
+            msg["item_id"],
+            date=msg.get("date"),
+            mark_done=msg.get("mark_done", True),
+        )
+    except KeyError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
+        return
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(

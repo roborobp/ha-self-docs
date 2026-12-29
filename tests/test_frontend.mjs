@@ -73,10 +73,10 @@ assert.ok(!wsPySrc.includes('vol.Required("id")'), "websocket_api.py must not re
 assert.ok(!wsPySrc.includes('vol.Optional("id")'), "websocket_api.py must not define reserved 'id' key");
 
 // 8. Version consistency check
-assert.equal(manifest.version, "0.1.4");
-assert.ok(constPySrc.includes('VERSION = "0.1.4"'), "const.py version must be 0.1.4");
-assert.ok(panelSrc.includes('./markdown.js?v=0.1.4'), "panel import cache-bust must be 0.1.4");
-assert.ok(panelSrc.includes('version || "0.1.4"'), "panel fallback version must be 0.1.4");
+assert.equal(manifest.version, "0.2.0");
+assert.ok(constPySrc.includes('VERSION = "0.2.0"'), "const.py version must be 0.2.0");
+assert.ok(panelSrc.includes('./markdown.js?v=0.2.0'), "panel import cache-bust must be 0.2.0");
+assert.ok(panelSrc.includes('version || "0.2.0"'), "panel fallback version must be 0.2.0");
 
 // 9. Collapsible Docs sections, top Pinned Docs section, and Expand/Collapse all toggle
 assert.ok(panelSrc.includes('data-group-kind="docs"'), "Docs sections must render as collapsible groups");
@@ -86,6 +86,29 @@ assert.ok(
   panelSrc.includes('this._renderEntryCard("docs", d, filtering, true)'),
   "Docs tab must render pinned docs in a top Pinned section with section context"
 );
+
+// 10. Roadmap tab wiring (frontend + backend)
+const servicesPySrc = readFileSync(
+  new URL("../custom_components/ha_self_docs/services.py", import.meta.url),
+  "utf8"
+);
+const storagePySrc = readFileSync(
+  new URL("../custom_components/ha_self_docs/storage.py", import.meta.url),
+  "utf8"
+);
+assert.ok(panelSrc.includes('data-tab="roadmap"'), "Panel must include Roadmap tab");
+assert.ok(panelSrc.includes('data-group-kind="roadmap"'), "Roadmap must render collapsible status groups");
+assert.ok(panelSrc.includes("ha_self_docs/promote_roadmap"), "Panel must wire promote_roadmap WS command");
+assert.ok(panelSrc.includes("item_id:"), "Panel roadmap WS calls must use item_id (never reserved id)");
+for (const fn of ["ws_add_roadmap", "ws_update_roadmap", "ws_delete_roadmap", "ws_promote_roadmap"]) {
+  assert.ok(wsPySrc.includes(`def ${fn}`), `websocket_api.py must define ${fn}`);
+}
+for (const svc of ["SERVICE_ADD_ROADMAP", "SERVICE_PROMOTE_ROADMAP"]) {
+  assert.ok(servicesPySrc.includes(svc), `services.py must define ${svc}`);
+}
+for (const fn of ["async_add_roadmap", "async_promote_roadmap"]) {
+  assert.ok(storagePySrc.includes(`def ${fn}`), `storage.py must define ${fn}`);
+}
 
 // 9. Local brand PNG assets exist with valid PNG header and exact dimensions
 function assertPngSize(relPath, expectedW, expectedH) {

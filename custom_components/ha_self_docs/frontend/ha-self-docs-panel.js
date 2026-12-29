@@ -1,4 +1,4 @@
-import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.1.4";
+import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.2.0";
 
 const STYLES = `
   :host {
@@ -189,6 +189,10 @@ const STYLES = `
     color: var(--sd-danger);
   }
 
+  .btn-icon.promote:hover {
+    color: #22c55e;
+  }
+
   .filter-bar {
     background: var(--sd-surface);
     border: 1px solid var(--sd-border);
@@ -280,6 +284,40 @@ const STYLES = `
     border-radius: 6px;
     background: color-mix(in srgb, var(--sd-accent) 16%, transparent);
     color: var(--sd-accent);
+    white-space: nowrap;
+  }
+
+  .prio-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .prio-high {
+    background: color-mix(in srgb, var(--sd-danger) 18%, transparent);
+    color: var(--sd-danger);
+  }
+
+  .prio-medium {
+    background: color-mix(in srgb, #f59e0b 18%, transparent);
+    color: #f59e0b;
+  }
+
+  .prio-low {
+    background: var(--sd-surface-alt);
+    color: var(--sd-muted);
+    border: 1px solid var(--sd-border);
+  }
+
+  .status-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, #14b8a6 18%, transparent);
+    color: #14b8a6;
     white-space: nowrap;
   }
 
@@ -701,19 +739,25 @@ class HaSelfDocsPanel extends HTMLElement {
     this._data = {
       changelog: [],
       docs: [],
+      roadmap: [],
       categories: [],
       doc_sections: [],
+      roadmap_statuses: ["In Progress", "Idea", "Blocked", "Done"],
+      roadmap_priorities: ["High", "Medium", "Low"],
     };
 
-    this._tab = "changelog"; // "changelog" | "docs"
+    this._tab = "changelog"; // "changelog" | "docs" | "roadmap"
     this._search = "";
     this._categoryFilter = "";
     this._sectionFilter = "";
+    this._statusFilter = "";
+    this._priorityFilter = "";
     this._tagFilter = "";
     this._pinnedOnly = false;
     this._expandedIds = new Set();
     this._openDocSections = new Set(); // docs sections start collapsed by default
     this._changelogDateState = new Map(); // explicit open/close overrides for changelog dates
+    this._roadmapStatusState = new Map(); // explicit open/close overrides for roadmap statuses
     this._modal = null; // { kind, isEdit, item, preview }
   }
 
@@ -786,8 +830,11 @@ class HaSelfDocsPanel extends HTMLElement {
       this._data = {
         changelog: res.changelog || [],
         docs: res.docs || [],
+        roadmap: res.roadmap || [],
         categories: res.categories || [],
         doc_sections: res.doc_sections || [],
+        roadmap_statuses: res.roadmap_statuses || ["In Progress", "Idea", "Blocked", "Done"],
+        roadmap_priorities: res.roadmap_priorities || ["High", "Medium", "Low"],
       };
     } catch (err) {
       this._error = err?.message || String(err);
@@ -798,7 +845,12 @@ class HaSelfDocsPanel extends HTMLElement {
   }
 
   _getAllTagsForActiveTab() {
-    const items = this._tab === "changelog" ? this._data.changelog : this._data.docs;
+    const items =
+      this._tab === "changelog"
+        ? this._data.changelog
+        : this._tab === "docs"
+          ? this._data.docs
+          : this._data.roadmap;
     const counts = new Map();
     for (const item of items) {
       for (const tag of item.tags || []) {
@@ -853,12 +905,41 @@ class HaSelfDocsPanel extends HTMLElement {
     });
   }
 
+  _getFilteredRoadmap() {
+    const q = this._search.trim().toLowerCase();
+    return this._data.roadmap.filter((item) => {
+      if (this._pinnedOnly && !item.pinned) return false;
+      if (this._statusFilter && item.status !== this._statusFilter) return false;
+      if (this._priorityFilter && item.priority !== this._priorityFilter) return false;
+      if (this._tagFilter && !(item.tags || []).includes(this._tagFilter)) return false;
+      if (q) {
+        const hay = [
+          item.title,
+          item.notes,
+          item.status,
+          item.priority,
+          item.category,
+          ...(item.tags || []),
+          ...(item.entities || []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
   _hasActiveFilters() {
     return Boolean(
       this._search.trim() ||
         this._tagFilter ||
         this._pinnedOnly ||
-        (this._tab === "changelog" ? this._categoryFilter : this._sectionFilter)
+        (this._tab === "changelog"
+          ? this._categoryFilter
+          : this._tab === "docs"
+            ? this._sectionFilter
+            : this._statusFilter || this._priorityFilter)
     );
   }
 
@@ -866,6 +947,8 @@ class HaSelfDocsPanel extends HTMLElement {
     this._search = "";
     this._categoryFilter = "";
     this._sectionFilter = "";
+    this._statusFilter = "";
+    this._priorityFilter = "";
     this._tagFilter = "";
     this._pinnedOnly = false;
     this._render();
@@ -913,7 +996,7 @@ class HaSelfDocsPanel extends HTMLElement {
           entry_id: item.id,
           pinned: !item.pinned,
         });
-      } else {
+      } else if (kind === "docs") {
         await this._hass.callWS({
           type: "ha_self_docs/save_doc",
           doc_id: item.id,
@@ -925,6 +1008,12 @@ class HaSelfDocsPanel extends HTMLElement {
           edit_links: item.edit_links || [],
           pinned: !item.pinned,
         });
+      } else {
+        await this._hass.callWS({
+          type: "ha_self_docs/update_roadmap",
+          item_id: item.id,
+          pinned: !item.pinned,
+        });
       }
     } catch (err) {
       this._error = err?.message || String(err);
@@ -933,16 +1022,38 @@ class HaSelfDocsPanel extends HTMLElement {
   }
 
   async _deleteItem(kind, item) {
-    const label = kind === "changelog" ? "changelog entry" : "reference doc";
+    const label =
+      kind === "changelog"
+        ? "changelog entry"
+        : kind === "docs"
+          ? "reference doc"
+          : "roadmap item";
     if (!window.confirm(`Delete this ${label}?\n\n"${item.title}"`)) return;
     try {
       await this._hass.callWS(
         kind === "changelog"
           ? { type: "ha_self_docs/delete_changelog", entry_id: item.id }
-          : { type: "ha_self_docs/delete_doc", doc_id: item.id }
+          : kind === "docs"
+            ? { type: "ha_self_docs/delete_doc", doc_id: item.id }
+            : { type: "ha_self_docs/delete_roadmap", item_id: item.id }
       );
       this._expandedIds.delete(item.id);
       this._showToast(`Deleted ${label}`);
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  async _promoteRoadmap(item) {
+    if (!window.confirm(`Log "${item.title}" to today's Changelog and mark it Done?`)) return;
+    try {
+      await this._hass.callWS({
+        type: "ha_self_docs/promote_roadmap",
+        item_id: item.id,
+        mark_done: true,
+      });
+      this._showToast("Logged to Changelog & marked Done");
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
@@ -964,10 +1075,17 @@ class HaSelfDocsPanel extends HTMLElement {
         date: item?.date || todayLocal(),
         category: item?.category || this._data.categories[0] || "Automation",
         section: item?.section || this._data.doc_sections[0] || "General",
+        status: item?.status || "Idea",
+        priority: item?.priority || "Medium",
         tags: (item?.tags || []).join(", "),
         entities: (item?.entities || []).join("\n"),
         edit_links: linksText,
-        body: kind === "changelog" ? item?.body || "" : item?.content || "",
+        body:
+          kind === "changelog"
+            ? item?.body || ""
+            : kind === "docs"
+              ? item?.content || ""
+              : item?.notes || "",
         pinned: Boolean(item?.pinned),
       },
     };
@@ -1009,7 +1127,7 @@ class HaSelfDocsPanel extends HTMLElement {
           });
         }
         this._showToast(isEdit ? "Updated changelog entry" : "Added changelog entry");
-      } else {
+      } else if (kind === "docs") {
         payload.section = draft.section.trim() || "General";
         payload.content = draft.body;
         if (draft.id) payload.doc_id = draft.id;
@@ -1018,6 +1136,24 @@ class HaSelfDocsPanel extends HTMLElement {
           ...payload,
         });
         this._showToast(isEdit ? "Updated reference doc" : "Saved reference doc");
+      } else {
+        payload.status = draft.status.trim() || "Idea";
+        payload.priority = draft.priority.trim() || "Medium";
+        payload.category = draft.category.trim() || "Other";
+        payload.notes = draft.body;
+        if (isEdit) {
+          await this._hass.callWS({
+            type: "ha_self_docs/update_roadmap",
+            item_id: draft.id,
+            ...payload,
+          });
+        } else {
+          await this._hass.callWS({
+            type: "ha_self_docs/add_roadmap",
+            ...payload,
+          });
+        }
+        this._showToast(isEdit ? "Updated roadmap item" : "Added roadmap item");
       }
       this._modal = null;
       this._render();
@@ -1029,7 +1165,12 @@ class HaSelfDocsPanel extends HTMLElement {
 
   _renderEntryCard(kind, item, forceExpanded = false, showContext = false) {
     const isExpanded = forceExpanded || this._expandedIds.has(item.id);
-    const bodyText = kind === "changelog" ? item.body : item.content;
+    const bodyText =
+      kind === "changelog" ? item.body : kind === "docs" ? item.content : item.notes;
+    const prioClass =
+      kind === "roadmap"
+        ? `prio-${String(item.priority || "medium").toLowerCase().replace(/[^a-z]/g, "")}`
+        : "";
     const hasMeta =
       (item.tags && item.tags.length > 0) ||
       (item.entities && item.entities.length > 0) ||
@@ -1044,9 +1185,15 @@ class HaSelfDocsPanel extends HTMLElement {
             ${
               kind === "changelog"
                 ? `<span class="cat-badge">${escapeHtml(item.category || "Other")}</span>`
-                : showContext
-                  ? `<span class="cat-badge">${escapeHtml(item.section || "General")}</span>`
-                  : ""
+                : kind === "docs"
+                  ? showContext
+                    ? `<span class="cat-badge">${escapeHtml(item.section || "General")}</span>`
+                    : ""
+                  : `
+                    <span class="prio-badge ${escapeHtml(prioClass)}">${escapeHtml(item.priority || "Medium")}</span>
+                    <span class="cat-badge">${escapeHtml(item.category || "Other")}</span>
+                    ${showContext ? `<span class="status-badge">${escapeHtml(item.status || "Idea")}</span>` : ""}
+                  `
             }
             ${
               kind === "changelog" && (forceExpanded || showContext)
@@ -1055,6 +1202,11 @@ class HaSelfDocsPanel extends HTMLElement {
             }
           </div>
           <div class="entry-actions">
+            ${
+              kind === "roadmap" && item.status !== "Done"
+                ? `<button class="btn-icon promote" title="Complete & Log to Changelog" data-action="promote" data-kind="${kind}" data-id="${escapeHtml(item.id)}">✅</button>`
+                : ""
+            }
             <button class="btn-icon ${item.pinned ? "pinned" : ""}" title="${item.pinned ? "Unpin" : "Pin"}" data-action="pin" data-kind="${kind}" data-id="${escapeHtml(item.id)}">📌</button>
             <button class="btn-icon" title="Edit" data-action="edit" data-kind="${kind}" data-id="${escapeHtml(item.id)}">✏️</button>
             <button class="btn-icon danger" title="Delete" data-action="delete" data-kind="${kind}" data-id="${escapeHtml(item.id)}">🗑️</button>
@@ -1136,6 +1288,18 @@ class HaSelfDocsPanel extends HTMLElement {
     ];
   }
 
+  _getVisibleRoadmapStatuses() {
+    const items = this._getFilteredRoadmap();
+    const statuses = new Set();
+    for (const item of items) {
+      statuses.add(item.status || "Idea");
+    }
+    return [
+      ...this._data.roadmap_statuses.filter((s) => statuses.has(s)),
+      ...[...statuses].filter((s) => !this._data.roadmap_statuses.includes(s)),
+    ];
+  }
+
   _isChangelogDateOpen(date, idx, filtering) {
     if (filtering) return true;
     if (this._changelogDateState.has(date)) return this._changelogDateState.get(date);
@@ -1146,15 +1310,26 @@ class HaSelfDocsPanel extends HTMLElement {
     return filtering || this._openDocSections.has(section);
   }
 
+  _isRoadmapStatusOpen(status, filtering) {
+    if (filtering) return true;
+    if (this._roadmapStatusState.has(status)) return this._roadmapStatusState.get(status);
+    return status === "In Progress";
+  }
+
   _areAllGroupsExpanded() {
     if (this._tab === "changelog") {
       const dates = this._getVisibleChangelogDates();
       if (!dates.length) return false;
       return dates.every((date, idx) => this._isChangelogDateOpen(date, idx, false));
     }
-    const sections = this._getVisibleDocSections();
-    if (!sections.length) return false;
-    return sections.every((sec) => this._isDocSectionOpen(sec, false));
+    if (this._tab === "docs") {
+      const sections = this._getVisibleDocSections();
+      if (!sections.length) return false;
+      return sections.every((sec) => this._isDocSectionOpen(sec, false));
+    }
+    const statuses = this._getVisibleRoadmapStatuses();
+    if (!statuses.length) return false;
+    return statuses.every((st) => this._isRoadmapStatusOpen(st, false));
   }
 
   _toggleAllGroups() {
@@ -1163,10 +1338,14 @@ class HaSelfDocsPanel extends HTMLElement {
       for (const date of this._getVisibleChangelogDates()) {
         this._changelogDateState.set(date, expand);
       }
-    } else {
+    } else if (this._tab === "docs") {
       for (const sec of this._getVisibleDocSections()) {
         if (expand) this._openDocSections.add(sec);
         else this._openDocSections.delete(sec);
+      }
+    } else {
+      for (const st of this._getVisibleRoadmapStatuses()) {
+        this._roadmapStatusState.set(st, expand);
       }
     }
     this._render();
@@ -1284,13 +1463,75 @@ class HaSelfDocsPanel extends HTMLElement {
     return pinnedHtml + groupsHtml;
   }
 
+  _renderRoadmapTab() {
+    const items = this._getFilteredRoadmap();
+    if (!items.length) {
+      return `
+        <div class="empty-state">
+          <p>${this._hasActiveFilters() ? "No roadmap items match your current filters." : "No roadmap items yet. Click <strong>+ New Idea</strong> to capture a future project or track work in progress."}</p>
+        </div>
+      `;
+    }
+
+    const filtering = this._hasActiveFilters();
+    const pinned = items.filter((i) => i.pinned);
+    const byStatus = new Map();
+    for (const item of items) {
+      const st = item.status || "Idea";
+      if (!byStatus.has(st)) byStatus.set(st, []);
+      byStatus.get(st).push(item);
+    }
+
+    const orderedStatuses = [
+      ...this._data.roadmap_statuses.filter((s) => byStatus.has(s)),
+      ...[...byStatus.keys()].filter((s) => !this._data.roadmap_statuses.includes(s)),
+    ];
+
+    const pinnedHtml =
+      pinned.length && !this._pinnedOnly
+        ? `
+          <div class="section-heading">Pinned</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+            ${pinned.map((i) => this._renderEntryCard("roadmap", i, filtering, true)).join("")}
+          </div>
+        `
+        : "";
+
+    const groupsHtml = orderedStatuses
+      .map((st) => {
+        const list = byStatus.get(st);
+        const openAttr = this._isRoadmapStatusOpen(st, filtering) ? "open" : "";
+        return `
+          <details class="group-block" data-group-kind="roadmap" data-group-key="${escapeHtml(st)}" ${openAttr}>
+            <summary>
+              <span>${escapeHtml(st)}</span>
+              <span class="group-meta">
+                <span>${list.length} ${list.length === 1 ? "item" : "items"}</span>
+                <span class="group-chevron" aria-hidden="true">▸</span>
+              </span>
+            </summary>
+            <div class="group-items">
+              ${list.map((i) => this._renderEntryCard("roadmap", i, filtering)).join("")}
+            </div>
+          </details>
+        `;
+      })
+      .join("");
+
+    return pinnedHtml + groupsHtml;
+  }
+
   _renderModal() {
     if (!this._modal) return "";
     const { kind, isEdit, draft, preview } = this._modal;
     const isChangelog = kind === "changelog";
-    const heading = isEdit
-      ? `Edit ${isChangelog ? "Changelog Entry" : "Reference Doc"}`
-      : `New ${isChangelog ? "Changelog Entry" : "Reference Doc"}`;
+    const isDocs = kind === "docs";
+    const kindLabel = isChangelog
+      ? "Changelog Entry"
+      : isDocs
+        ? "Reference Doc"
+        : "Roadmap Item";
+    const heading = isEdit ? `Edit ${kindLabel}` : `New ${kindLabel}`;
 
     const allTags = this._getAllTagsForActiveTab().map(([t]) => t);
 
@@ -1327,7 +1568,8 @@ class HaSelfDocsPanel extends HTMLElement {
                 </select>
               </div>
             `
-                : `
+                : isDocs
+                  ? `
               <div class="field">
                 <label for="m-section">Section</label>
                 <select id="m-section" class="select-input">
@@ -1335,6 +1577,41 @@ class HaSelfDocsPanel extends HTMLElement {
                     .map(
                       (s) =>
                         `<option value="${escapeHtml(s)}" ${draft.section === s ? "selected" : ""}>${escapeHtml(s)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>
+            `
+                  : `
+              <div class="field">
+                <label for="m-status">Status</label>
+                <select id="m-status" class="select-input">
+                  ${this._data.roadmap_statuses
+                    .map(
+                      (s) =>
+                        `<option value="${escapeHtml(s)}" ${draft.status === s ? "selected" : ""}>${escapeHtml(s)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>
+              <div class="field">
+                <label for="m-priority">Priority</label>
+                <select id="m-priority" class="select-input">
+                  ${this._data.roadmap_priorities
+                    .map(
+                      (p) =>
+                        `<option value="${escapeHtml(p)}" ${draft.priority === p ? "selected" : ""}>${escapeHtml(p)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>
+              <div class="field">
+                <label for="m-category">Category</label>
+                <select id="m-category" class="select-input">
+                  ${this._data.categories
+                    .map(
+                      (c) =>
+                        `<option value="${escapeHtml(c)}" ${draft.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
                     )
                     .join("")}
                 </select>
@@ -1357,7 +1634,7 @@ class HaSelfDocsPanel extends HTMLElement {
           </div>
 
           <div class="field">
-            <label>${isChangelog ? "Body (Markdown)" : "Content (Markdown)"}</label>
+            <label>${isChangelog ? "Body (Markdown)" : isDocs ? "Content (Markdown)" : "Notes (Markdown)"}</label>
             <div class="editor-tabs">
               <button type="button" class="btn btn-sm ${!preview ? "btn-primary" : ""}" id="tab-write">Write</button>
               <button type="button" class="btn btn-sm ${preview ? "btn-primary" : ""}" id="tab-preview">Preview</button>
@@ -1403,6 +1680,8 @@ class HaSelfDocsPanel extends HTMLElement {
     if (val("m-date") !== undefined) d.date = val("m-date");
     if (val("m-category") !== undefined) d.category = val("m-category");
     if (val("m-section") !== undefined) d.section = val("m-section");
+    if (val("m-status") !== undefined) d.status = val("m-status");
+    if (val("m-priority") !== undefined) d.priority = val("m-priority");
     if (val("m-tags") !== undefined) d.tags = val("m-tags");
     if (val("m-body") !== undefined) d.body = val("m-body");
     if (val("m-entities") !== undefined) d.entities = val("m-entities");
@@ -1412,20 +1691,44 @@ class HaSelfDocsPanel extends HTMLElement {
   }
 
   _findItem(kind, id) {
-    const list = kind === "changelog" ? this._data.changelog : this._data.docs;
+    const list =
+      kind === "changelog"
+        ? this._data.changelog
+        : kind === "docs"
+          ? this._data.docs
+          : this._data.roadmap;
     return list.find((item) => item.id === id) || null;
   }
 
   _render() {
     const title = this._panel?.config?.title || "Self Docs";
-    const version = this._panel?.config?.version || "0.1.4";
+    const version = this._panel?.config?.version || "0.2.0";
     const tags = this._getAllTagsForActiveTab();
     const isChangelog = this._tab === "changelog";
-    const selectOptions = isChangelog ? this._data.categories : this._data.doc_sections;
-    const selectValue = isChangelog ? this._categoryFilter : this._sectionFilter;
+    const isDocs = this._tab === "docs";
+    const isRoadmap = this._tab === "roadmap";
+    const selectOptions = isChangelog
+      ? this._data.categories
+      : isDocs
+        ? this._data.doc_sections
+        : this._data.roadmap_statuses;
+    const selectValue = isChangelog
+      ? this._categoryFilter
+      : isDocs
+        ? this._sectionFilter
+        : this._statusFilter;
+    const newBtnLabel = isChangelog
+      ? "+ New Entry"
+      : isDocs
+        ? "+ New Doc"
+        : "+ New Idea";
     const filtering = this._hasActiveFilters();
     const hasGroups =
-      (isChangelog ? this._getVisibleChangelogDates().length : this._getVisibleDocSections().length) > 0;
+      (isChangelog
+        ? this._getVisibleChangelogDates().length
+        : isDocs
+          ? this._getVisibleDocSections().length
+          : this._getVisibleRoadmapStatuses().length) > 0;
 
     // Preserve search focus & cursor across live search re-renders
     const activeEl = this.shadowRoot.activeElement;
@@ -1443,7 +1746,7 @@ class HaSelfDocsPanel extends HTMLElement {
         </div>
         <div class="header-actions">
           <button class="btn hide-mobile" id="btn-export" title="Download Markdown export">⬇ Export .md</button>
-          <button class="btn btn-primary" id="btn-new">${isChangelog ? "+ New Entry" : "+ New Doc"}</button>
+          <button class="btn btn-primary" id="btn-new">${newBtnLabel}</button>
         </div>
       </header>
 
@@ -1454,8 +1757,11 @@ class HaSelfDocsPanel extends HTMLElement {
           <button class="tab ${isChangelog ? "active" : ""}" data-tab="changelog" role="tab" aria-selected="${isChangelog}">
             Changelog <span class="count-badge">${this._data.changelog.length}</span>
           </button>
-          <button class="tab ${!isChangelog ? "active" : ""}" data-tab="docs" role="tab" aria-selected="${!isChangelog}">
+          <button class="tab ${isDocs ? "active" : ""}" data-tab="docs" role="tab" aria-selected="${isDocs}">
             Docs <span class="count-badge">${this._data.docs.length}</span>
+          </button>
+          <button class="tab ${isRoadmap ? "active" : ""}" data-tab="roadmap" role="tab" aria-selected="${isRoadmap}">
+            Roadmap <span class="count-badge">${this._data.roadmap.length}</span>
           </button>
         </div>
 
@@ -1463,7 +1769,7 @@ class HaSelfDocsPanel extends HTMLElement {
           <div class="filter-row">
             <input id="search-input" class="search-input" type="search" value="${escapeHtml(this._search)}" placeholder="Search title, notes, tags, entities..." />
             <select id="group-filter" class="select-input">
-              <option value="">All ${isChangelog ? "Categories" : "Sections"}</option>
+              <option value="">All ${isChangelog ? "Categories" : isDocs ? "Sections" : "Statuses"}</option>
               ${selectOptions
                 .map(
                   (opt) =>
@@ -1471,6 +1777,19 @@ class HaSelfDocsPanel extends HTMLElement {
                 )
                 .join("")}
             </select>
+            ${
+              isRoadmap
+                ? `<select id="priority-filter" class="select-input">
+                    <option value="">All Priorities</option>
+                    ${this._data.roadmap_priorities
+                      .map(
+                        (p) =>
+                          `<option value="${escapeHtml(p)}" ${this._priorityFilter === p ? "selected" : ""}>${escapeHtml(p)}</option>`
+                      )
+                      .join("")}
+                  </select>`
+                : ""
+            }
             <button class="chip ${this._pinnedOnly ? "active" : ""}" id="btn-pinned-only">📌 Pinned</button>
             ${
               !filtering && hasGroups
@@ -1498,11 +1817,13 @@ class HaSelfDocsPanel extends HTMLElement {
         </section>
 
         ${
-          this._loading && !this._data.changelog.length && !this._data.docs.length
+          this._loading && !this._data.changelog.length && !this._data.docs.length && !this._data.roadmap.length
             ? `<div class="empty-state">Loading…</div>`
             : isChangelog
               ? this._renderChangelogTab()
-              : this._renderDocsTab()
+              : isDocs
+                ? this._renderDocsTab()
+                : this._renderRoadmapTab()
         }
       </main>
 
@@ -1555,9 +1876,16 @@ class HaSelfDocsPanel extends HTMLElement {
     root.getElementById("group-filter")?.addEventListener("change", (e) => {
       if (this._tab === "changelog") {
         this._categoryFilter = e.target.value;
-      } else {
+      } else if (this._tab === "docs") {
         this._sectionFilter = e.target.value;
+      } else {
+        this._statusFilter = e.target.value;
       }
+      this._render();
+    });
+
+    root.getElementById("priority-filter")?.addEventListener("change", (e) => {
+      this._priorityFilter = e.target.value;
       this._render();
     });
 
@@ -1584,6 +1912,8 @@ class HaSelfDocsPanel extends HTMLElement {
           else this._openDocSections.delete(key);
         } else if (kind === "changelog") {
           this._changelogDateState.set(key, el.open);
+        } else if (kind === "roadmap") {
+          this._roadmapStatusState.set(key, el.open);
         }
         const toggleBtn = root.getElementById("btn-toggle-groups");
         if (toggleBtn) {
@@ -1637,6 +1967,7 @@ class HaSelfDocsPanel extends HTMLElement {
         if (action === "pin") this._togglePin(kind, item);
         if (action === "edit") this._openModal(kind, item);
         if (action === "delete") this._deleteItem(kind, item);
+        if (action === "promote") this._promoteRoadmap(item);
       });
     });
 
