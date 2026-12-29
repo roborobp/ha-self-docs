@@ -1,4 +1,4 @@
-import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.1.2";
+import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.1.3";
 
 const STYLES = `
   :host {
@@ -1321,7 +1321,7 @@ class HaSelfDocsPanel extends HTMLElement {
 
   _render() {
     const title = this._panel?.config?.title || "Self Docs";
-    const version = this._panel?.config?.version || "0.1.2";
+    const version = this._panel?.config?.version || "0.1.3";
     const tags = this._getAllTagsForActiveTab();
     const isChangelog = this._tab === "changelog";
     const selectOptions = isChangelog ? this._data.categories : this._data.doc_sections;

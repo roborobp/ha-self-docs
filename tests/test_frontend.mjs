@@ -73,9 +73,24 @@ assert.ok(!wsPySrc.includes('vol.Required("id")'), "websocket_api.py must not re
 assert.ok(!wsPySrc.includes('vol.Optional("id")'), "websocket_api.py must not define reserved 'id' key");
 
 // 8. Version consistency check
-assert.equal(manifest.version, "0.1.2");
-assert.ok(constPySrc.includes('VERSION = "0.1.2"'), "const.py version must be 0.1.2");
-assert.ok(panelSrc.includes('./markdown.js?v=0.1.2'), "panel import cache-bust must be 0.1.2");
-assert.ok(panelSrc.includes('version || "0.1.2"'), "panel fallback version must be 0.1.2");
+assert.equal(manifest.version, "0.1.3");
+assert.ok(constPySrc.includes('VERSION = "0.1.3"'), "const.py version must be 0.1.3");
+assert.ok(panelSrc.includes('./markdown.js?v=0.1.3'), "panel import cache-bust must be 0.1.3");
+assert.ok(panelSrc.includes('version || "0.1.3"'), "panel fallback version must be 0.1.3");
+
+// 9. Local brand PNG assets exist with valid PNG header and exact dimensions
+function assertPngSize(relPath, expectedW, expectedH) {
+  const buf = readFileSync(new URL(relPath, import.meta.url));
+  assert.deepEqual(
+    [...buf.subarray(0, 8)],
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    `${relPath} must have a valid PNG signature`
+  );
+  assert.equal(buf.subarray(12, 16).toString("ascii"), "IHDR", `${relPath} must start with IHDR chunk`);
+  assert.equal(buf.readUInt32BE(16), expectedW, `${relPath} width must be ${expectedW}`);
+  assert.equal(buf.readUInt32BE(20), expectedH, `${relPath} height must be ${expectedH}`);
+}
+assertPngSize("../custom_components/ha_self_docs/brand/icon.png", 256, 256);
+assertPngSize("../custom_components/ha_self_docs/brand/icon@2x.png", 512, 512);
 
 console.log("All HA Self Docs frontend markdown and regression tests passed.");

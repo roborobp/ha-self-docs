@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="custom_components/ha_self_docs/brand/icon.png" alt="HA Self Docs icon" width="128" />
+</p>
+
 # HA Self Docs
 
 A lightweight, native-themed **Changelog & Reference Documentation** sidebar panel for Home Assistant. Track every automation tweak, template helper, integration change, dashboard update, and YAML customization in one searchable, filterable place — with zero Jinja conflicts and 100% private local storage.
