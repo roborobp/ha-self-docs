@@ -5,8 +5,9 @@ A lightweight, native-themed **Changelog & Reference Documentation** sidebar pan
 ## Features
 
 - **Dedicated Sidebar Panel (`Self Docs`)** — Full-width custom Web Component matching your Home Assistant light/dark theme.
-- **Changelog Tab** — Reverse-chronological entries grouped by date (`YYYY-MM-DD`) with collapsible accordions, pinning, category badges, clickable tag chips, clickable entity chips (opens HA More Info), and SPA edit links (`/config/automation/edit/...`).
+- **Changelog Tab** — Reverse-chronological entries grouped by date (`YYYY-MM-DD`) with collapsible accordions, pinning, category badges, and clickable tag chips.
 - **Docs Tab** — Organized reference pages grouped by section (`Automation Flows`, `Template Helpers`, `Integrations`, `YAML Customizations`, `Hardware & Network`, `General`).
+- **Interactive Entity Chips & Quick-Edit Links** — Click any linked entity in a changelog entry or reference doc to open its native Home Assistant **More Info** dialog (live state, history, and controls), or jump straight into an automation/script/helper editor via internal links (`/config/automation/edit/...`).
 - **Instant Search, Categories & Tags** — Filter by free-text search, category/section dropdown, multi-label tag chips, or pinned items.
 - **Safe Markdown Renderer** — Supports headings, bold/italic/strikethrough, lists, tables, blockquotes, links, inline code, and fenced code blocks. Raw Jinja (`{{ }}`, `{% %}`) renders literally without template errors.
 - **Live Updates** — Subscribes to `ha_self_docs_updated` events so entries added via services or automations appear immediately.
