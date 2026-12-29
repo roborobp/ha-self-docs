@@ -73,10 +73,10 @@ assert.ok(!wsPySrc.includes('vol.Required("id")'), "websocket_api.py must not re
 assert.ok(!wsPySrc.includes('vol.Optional("id")'), "websocket_api.py must not define reserved 'id' key");
 
 // 8. Version consistency check
-assert.equal(manifest.version, "0.2.1");
-assert.ok(constPySrc.includes('VERSION = "0.2.1"'), "const.py version must be 0.2.1");
-assert.ok(panelSrc.includes('./markdown.js?v=0.2.1'), "panel import cache-bust must be 0.2.1");
-assert.ok(panelSrc.includes('version || "0.2.1"'), "panel fallback version must be 0.2.1");
+assert.equal(manifest.version, "0.3.0");
+assert.ok(constPySrc.includes('VERSION = "0.3.0"'), "const.py version must be 0.3.0");
+assert.ok(panelSrc.includes('./markdown.js?v=0.3.0'), "panel import cache-bust must be 0.3.0");
+assert.ok(panelSrc.includes('version || "0.3.0"'), "panel fallback version must be 0.3.0");
 
 // 9. Collapsible Docs sections, top Pinned Docs section, and Expand/Collapse all toggle
 assert.ok(panelSrc.includes('data-group-kind="docs"'), "Docs sections must render as collapsible groups");
@@ -121,6 +121,23 @@ for (const token of [
   "/config/scene/edit/",
 ]) {
   assert.ok(panelSrc.includes(token), `Panel autocomplete must include ${token}`);
+}
+
+// 12. Entity health dots, keyboard shortcuts, custom categories/sections, JSON export/import
+for (const token of [
+  "_getEntityHealth",
+  "_handleGlobalKeyDown",
+  "__custom__",
+  "ha_self_docs/export_json",
+  "ha_self_docs/import_json",
+]) {
+  assert.ok(panelSrc.includes(token), `Panel v0.3.0 must include ${token}`);
+}
+for (const fn of ["ws_export_json", "ws_import_json"]) {
+  assert.ok(wsPySrc.includes(`def ${fn}`), `websocket_api.py must define ${fn}`);
+}
+for (const fn of ["async_export_json", "async_import_json", "_ensure_option_unlocked"]) {
+  assert.ok(storagePySrc.includes(`def ${fn}`), `storage.py must define ${fn}`);
 }
 
 // 9. Local brand PNG assets exist with valid PNG header and exact dimensions

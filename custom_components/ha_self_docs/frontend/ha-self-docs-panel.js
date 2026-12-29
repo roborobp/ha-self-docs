@@ -1,4 +1,4 @@
-import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.2.1";
+import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.3.0";
 
 const STYLES = `
   :host {
@@ -275,6 +275,73 @@ const STYLES = `
     background: color-mix(in srgb, var(--sd-accent) 10%, transparent);
     border-color: color-mix(in srgb, var(--sd-accent) 30%, transparent);
     color: var(--sd-accent);
+  }
+
+  .chip-entity.is-missing {
+    border-color: color-mix(in srgb, var(--sd-danger) 55%, transparent);
+    color: var(--sd-danger);
+    background: color-mix(in srgb, var(--sd-danger) 10%, transparent);
+  }
+
+  .chip-entity.is-warn {
+    border-color: color-mix(in srgb, #f59e0b 55%, transparent);
+  }
+
+  .entity-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .entity-dot.ok {
+    background: #22c55e;
+  }
+
+  .entity-dot.warn {
+    background: #f59e0b;
+  }
+
+  .entity-dot.missing {
+    background: var(--sd-danger);
+  }
+
+  .import-summary {
+    background: var(--sd-surface-alt);
+    border: 1px solid var(--sd-border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+
+  .radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .radio-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid var(--sd-border);
+    border-radius: 8px;
+    background: var(--sd-surface-alt);
+    cursor: pointer;
+    font-size: 13px;
+  }
+
+  .radio-option strong {
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  .radio-option small {
+    color: var(--sd-muted);
+    font-size: 12px;
   }
 
   .cat-badge {
@@ -874,6 +941,8 @@ class HaSelfDocsPanel extends HTMLElement {
     this._changelogDateState = new Map(); // explicit open/close overrides for changelog dates
     this._roadmapStatusState = new Map(); // explicit open/close overrides for roadmap statuses
     this._modal = null; // { kind, isEdit, item, preview }
+    this._importModal = null; // { filename, payload, counts, mode }
+    this._onGlobalKeyDown = this._handleGlobalKeyDown.bind(this);
   }
 
   set hass(hass) {
@@ -903,12 +972,14 @@ class HaSelfDocsPanel extends HTMLElement {
 
   connectedCallback() {
     this._render();
+    window.addEventListener("keydown", this._onGlobalKeyDown);
     if (this._hass && !this._unsubEvents) {
       this._subscribeEvents();
     }
   }
 
   disconnectedCallback() {
+    window.removeEventListener("keydown", this._onGlobalKeyDown);
     if (this._unsubEvents) {
       Promise.resolve(this._unsubEvents).then((unsub) => {
         if (typeof unsub === "function") unsub();
@@ -917,6 +988,192 @@ class HaSelfDocsPanel extends HTMLElement {
     }
     if (this._toastTimer) clearTimeout(this._toastTimer);
     if (this._searchTimer) clearTimeout(this._searchTimer);
+  }
+
+  _handleGlobalKeyDown(e) {
+    if (e.key === "Escape") {
+      if (this._importModal) {
+        e.preventDefault();
+        this._importModal = null;
+        this._render();
+        return;
+      }
+      if (this._modal) {
+        if (this._modal.ac?.field) {
+          e.preventDefault();
+          this._hideAcMenu();
+          return;
+        }
+        e.preventDefault();
+        this._modal = null;
+        this._render();
+        return;
+      }
+      return;
+    }
+
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (this._modal || this._importModal) return;
+      const target = e.composedPath ? e.composedPath()[0] : e.target;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const searchEl = this.shadowRoot.getElementById("search-input");
+      if (searchEl) {
+        e.preventDefault();
+        searchEl.focus();
+        searchEl.select();
+      }
+    }
+  }
+
+  _getEntityHealth(entityId) {
+    if (!this._hass?.states) {
+      return { cls: "", dot: "", tooltip: "Open More Info" };
+    }
+    const stateObj = this._hass.states[entityId];
+    if (!stateObj) {
+      return {
+        cls: "is-missing",
+        dot: "missing",
+        tooltip: "Missing from Home Assistant (renamed or removed) — Click for More Info",
+      };
+    }
+    if (stateObj.state === "unavailable" || stateObj.state === "unknown") {
+      return {
+        cls: "is-warn",
+        dot: "warn",
+        tooltip: `State: ${stateObj.state} — Click for More Info`,
+      };
+    }
+    return {
+      cls: "",
+      dot: "ok",
+      tooltip: `State: ${stateObj.state} — Click for More Info`,
+    };
+  }
+
+  async _exportJson() {
+    try {
+      const res = await this._hass.callWS({ type: "ha_self_docs/export_json" });
+      const blob = new Blob([JSON.stringify(res.backup || {}, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ha-self-docs-backup-${todayLocal()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      this._showToast("Exported JSON backup");
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  async _handleImportFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const inner = parsed && typeof parsed.data === "object" && parsed.data ? parsed.data : parsed;
+      const hasAnyList =
+        inner &&
+        (Array.isArray(inner.changelog) ||
+          Array.isArray(inner.docs) ||
+          Array.isArray(inner.roadmap));
+      if (!hasAnyList) {
+        throw new Error("Invalid backup JSON: expected changelog, docs, or roadmap array.");
+      }
+      this._importModal = {
+        filename: file.name,
+        payload: parsed,
+        counts: {
+          changelog: Array.isArray(inner.changelog) ? inner.changelog.length : 0,
+          docs: Array.isArray(inner.docs) ? inner.docs.length : 0,
+          roadmap: Array.isArray(inner.roadmap) ? inner.roadmap.length : 0,
+        },
+        mode: "merge",
+      };
+      this._error = "";
+      this._render();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  async _confirmImportJson() {
+    if (!this._importModal) return;
+    const { payload, mode } = this._importModal;
+    try {
+      const res = await this._hass.callWS({
+        type: "ha_self_docs/import_json",
+        payload,
+        mode,
+      });
+      const c = res?.imported || { changelog: 0, docs: 0, roadmap: 0 };
+      this._importModal = null;
+      this._showToast(
+        `Imported ${c.changelog} changelog, ${c.docs} docs, ${c.roadmap} roadmap (${mode})`
+      );
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._importModal = null;
+      this._render();
+    }
+  }
+
+  _renderImportModal() {
+    if (!this._importModal) return "";
+    const { filename, counts, mode } = this._importModal;
+    return `
+      <div class="modal-backdrop" id="import-backdrop">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="Import JSON Backup" style="max-width:520px;">
+          <div class="modal-header">
+            <h2>Import JSON Backup</h2>
+            <button class="btn-icon" id="import-close" aria-label="Close">✕</button>
+          </div>
+          <div class="import-summary">
+            <strong>${escapeHtml(filename)}</strong><br />
+            Found <strong>${counts.changelog}</strong> changelog entries,
+            <strong>${counts.docs}</strong> reference docs, and
+            <strong>${counts.roadmap}</strong> roadmap items.
+          </div>
+          <div class="radio-group">
+            <label class="radio-option">
+              <input type="radio" name="import-mode" value="merge" ${mode === "merge" ? "checked" : ""} />
+              <div>
+                <strong>Merge (Recommended)</strong>
+                <small>Keeps existing items, adds new ones, and updates items with matching IDs.</small>
+              </div>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="import-mode" value="replace" ${mode === "replace" ? "checked" : ""} />
+              <div>
+                <strong>Replace all existing data</strong>
+                <small>Overwrites all current changelog entries, docs, and roadmap items with this backup.</small>
+              </div>
+            </label>
+          </div>
+          <div class="modal-footer" style="justify-content:flex-end;">
+            <button type="button" class="btn" id="import-cancel">Cancel</button>
+            <button type="button" class="btn ${mode === "replace" ? "btn-danger" : "btn-primary"}" id="import-confirm">
+              ${mode === "replace" ? "Replace & Import" : "Merge & Import"}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   _subscribeEvents() {
@@ -1190,6 +1447,10 @@ class HaSelfDocsPanel extends HTMLElement {
         date: item?.date || todayLocal(),
         category: item?.category || this._data.categories[0] || "Automation",
         section: item?.section || this._data.doc_sections[0] || "General",
+        isCustomCategory: false,
+        customCategory: "",
+        isCustomSection: false,
+        customSection: "",
         status: item?.status || "Idea",
         priority: item?.priority || "Medium",
         tags: (item?.tags || []).join(", "),
@@ -1594,10 +1855,17 @@ class HaSelfDocsPanel extends HTMLElement {
       pinned: Boolean(draft.pinned),
     };
 
+    const resolvedCategory = draft.isCustomCategory
+      ? draft.customCategory.trim() || "Other"
+      : draft.category.trim() || "Other";
+    const resolvedSection = draft.isCustomSection
+      ? draft.customSection.trim() || "General"
+      : draft.section.trim() || "General";
+
     try {
       if (kind === "changelog") {
         payload.date = draft.date.trim() || todayLocal();
-        payload.category = draft.category.trim() || "Other";
+        payload.category = resolvedCategory;
         payload.body = draft.body;
         if (isEdit) {
           await this._hass.callWS({
@@ -1613,7 +1881,7 @@ class HaSelfDocsPanel extends HTMLElement {
         }
         this._showToast(isEdit ? "Updated changelog entry" : "Added changelog entry");
       } else if (kind === "docs") {
-        payload.section = draft.section.trim() || "General";
+        payload.section = resolvedSection;
         payload.content = draft.body;
         if (draft.id) payload.doc_id = draft.id;
         await this._hass.callWS({
@@ -1624,7 +1892,7 @@ class HaSelfDocsPanel extends HTMLElement {
       } else {
         payload.status = draft.status.trim() || "Idea";
         payload.priority = draft.priority.trim() || "Medium";
-        payload.category = draft.category.trim() || "Other";
+        payload.category = resolvedCategory;
         payload.notes = draft.body;
         if (isEdit) {
           await this._hass.callWS({
@@ -1720,10 +1988,10 @@ class HaSelfDocsPanel extends HTMLElement {
                 ${
                   item.entities?.length
                     ? `<div class="meta-row"><span class="meta-label">Entities:</span>${item.entities
-                        .map(
-                          (ent) =>
-                            `<button class="chip chip-entity" title="Open More Info" data-entity-chip="${escapeHtml(ent)}">${escapeHtml(ent)}</button>`
-                        )
+                        .map((ent) => {
+                          const h = this._getEntityHealth(ent);
+                          return `<button class="chip chip-entity ${h.cls}" title="${escapeHtml(h.tooltip)}" data-entity-chip="${escapeHtml(ent)}">${h.dot ? `<span class="entity-dot ${h.dot}" aria-hidden="true"></span>` : ""}${escapeHtml(ent)}</button>`;
+                        })
                         .join("")}</div>`
                     : ""
                 }
@@ -2047,10 +2315,16 @@ class HaSelfDocsPanel extends HTMLElement {
                   ${this._data.categories
                     .map(
                       (c) =>
-                        `<option value="${escapeHtml(c)}" ${draft.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
+                        `<option value="${escapeHtml(c)}" ${!draft.isCustomCategory && draft.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
                     )
                     .join("")}
+                  <option value="__custom__" ${draft.isCustomCategory ? "selected" : ""}>+ Custom…</option>
                 </select>
+                ${
+                  draft.isCustomCategory
+                    ? `<input id="m-category-custom" class="text-input" type="text" value="${escapeHtml(draft.customCategory)}" placeholder="New category name..." style="margin-top:6px;" />`
+                    : ""
+                }
               </div>
             `
                 : isDocs
@@ -2061,10 +2335,16 @@ class HaSelfDocsPanel extends HTMLElement {
                   ${this._data.doc_sections
                     .map(
                       (s) =>
-                        `<option value="${escapeHtml(s)}" ${draft.section === s ? "selected" : ""}>${escapeHtml(s)}</option>`
+                        `<option value="${escapeHtml(s)}" ${!draft.isCustomSection && draft.section === s ? "selected" : ""}>${escapeHtml(s)}</option>`
                     )
                     .join("")}
+                  <option value="__custom__" ${draft.isCustomSection ? "selected" : ""}>+ Custom…</option>
                 </select>
+                ${
+                  draft.isCustomSection
+                    ? `<input id="m-section-custom" class="text-input" type="text" value="${escapeHtml(draft.customSection)}" placeholder="New section name..." style="margin-top:6px;" />`
+                    : ""
+                }
               </div>
             `
                   : `
@@ -2096,10 +2376,16 @@ class HaSelfDocsPanel extends HTMLElement {
                   ${this._data.categories
                     .map(
                       (c) =>
-                        `<option value="${escapeHtml(c)}" ${draft.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
+                        `<option value="${escapeHtml(c)}" ${!draft.isCustomCategory && draft.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
                     )
                     .join("")}
+                  <option value="__custom__" ${draft.isCustomCategory ? "selected" : ""}>+ Custom…</option>
                 </select>
+                ${
+                  draft.isCustomCategory
+                    ? `<input id="m-category-custom" class="text-input" type="text" value="${escapeHtml(draft.customCategory)}" placeholder="New category name..." style="margin-top:6px;" />`
+                    : ""
+                }
               </div>
             `
             }
@@ -2177,8 +2463,24 @@ class HaSelfDocsPanel extends HTMLElement {
     const val = (id) => this.shadowRoot.getElementById(id)?.value;
     if (val("m-title") !== undefined) d.title = val("m-title");
     if (val("m-date") !== undefined) d.date = val("m-date");
-    if (val("m-category") !== undefined) d.category = val("m-category");
-    if (val("m-section") !== undefined) d.section = val("m-section");
+    if (val("m-category") !== undefined) {
+      if (val("m-category") === "__custom__") {
+        d.isCustomCategory = true;
+      } else {
+        d.isCustomCategory = false;
+        d.category = val("m-category");
+      }
+    }
+    if (val("m-category-custom") !== undefined) d.customCategory = val("m-category-custom");
+    if (val("m-section") !== undefined) {
+      if (val("m-section") === "__custom__") {
+        d.isCustomSection = true;
+      } else {
+        d.isCustomSection = false;
+        d.section = val("m-section");
+      }
+    }
+    if (val("m-section-custom") !== undefined) d.customSection = val("m-section-custom");
     if (val("m-status") !== undefined) d.status = val("m-status");
     if (val("m-priority") !== undefined) d.priority = val("m-priority");
     if (val("m-tags") !== undefined) d.tags = val("m-tags");
@@ -2201,7 +2503,7 @@ class HaSelfDocsPanel extends HTMLElement {
 
   _render() {
     const title = this._panel?.config?.title || "Self Docs";
-    const version = this._panel?.config?.version || "0.2.1";
+    const version = this._panel?.config?.version || "0.3.0";
     const tags = this._getAllTagsForActiveTab();
     const isChangelog = this._tab === "changelog";
     const isDocs = this._tab === "docs";
@@ -2244,7 +2546,10 @@ class HaSelfDocsPanel extends HTMLElement {
           <span class="version-pill">v${escapeHtml(version)}</span>
         </div>
         <div class="header-actions">
-          <button class="btn hide-mobile" id="btn-export" title="Download Markdown export">⬇ Export .md</button>
+          <button class="btn hide-mobile" id="btn-export" title="Download Markdown export">⬇ .md</button>
+          <button class="btn hide-mobile" id="btn-export-json" title="Download JSON backup">⬇ .json</button>
+          <button class="btn hide-mobile" id="btn-import-json" title="Import JSON backup">⬆ Import</button>
+          <input type="file" id="import-file-input" accept="application/json,.json" hidden />
           <button class="btn btn-primary" id="btn-new">${newBtnLabel}</button>
         </div>
       </header>
@@ -2266,7 +2571,7 @@ class HaSelfDocsPanel extends HTMLElement {
 
         <section class="filter-bar">
           <div class="filter-row">
-            <input id="search-input" class="search-input" type="search" value="${escapeHtml(this._search)}" placeholder="Search title, notes, tags, entities..." />
+            <input id="search-input" class="search-input" type="search" value="${escapeHtml(this._search)}" placeholder="Search title, notes, tags, entities... (press /)" />
             <select id="group-filter" class="select-input">
               <option value="">All ${isChangelog ? "Categories" : isDocs ? "Sections" : "Statuses"}</option>
               ${selectOptions
@@ -2327,6 +2632,7 @@ class HaSelfDocsPanel extends HTMLElement {
       </main>
 
       ${this._renderModal()}
+      ${this._renderImportModal()}
       ${this._toast ? `<div class="toast">${escapeHtml(this._toast)}</div>` : ""}
     `;
 
@@ -2356,6 +2662,22 @@ class HaSelfDocsPanel extends HTMLElement {
 
     root.getElementById("btn-export")?.addEventListener("click", () => {
       this._exportMarkdown();
+    });
+
+    root.getElementById("btn-export-json")?.addEventListener("click", () => {
+      this._exportJson();
+    });
+
+    const importFileInput = root.getElementById("import-file-input");
+    root.getElementById("btn-import-json")?.addEventListener("click", () => {
+      if (importFileInput) {
+        importFileInput.value = "";
+        importFileInput.click();
+      }
+    });
+    importFileInput?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) this._handleImportFile(file);
     });
 
     root.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -2608,8 +2930,50 @@ class HaSelfDocsPanel extends HTMLElement {
         }
       }
     });
+    root.getElementById("m-category")?.addEventListener("change", () => {
+      this._syncDraftFromForm();
+      this._render();
+      if (this._modal?.draft.isCustomCategory) {
+        root.getElementById("m-category-custom")?.focus();
+      }
+    });
+    root.getElementById("m-section")?.addEventListener("change", () => {
+      this._syncDraftFromForm();
+      this._render();
+      if (this._modal?.draft.isCustomSection) {
+        root.getElementById("m-section-custom")?.focus();
+      }
+    });
     root.getElementById("btn-add-link")?.addEventListener("click", () => {
       this._commitRawLinkInput();
+    });
+
+    // Import modal events
+    const importBackdrop = root.getElementById("import-backdrop");
+    importBackdrop?.addEventListener("click", (e) => {
+      if (e.target === importBackdrop) {
+        this._importModal = null;
+        this._render();
+      }
+    });
+    root.getElementById("import-close")?.addEventListener("click", () => {
+      this._importModal = null;
+      this._render();
+    });
+    root.getElementById("import-cancel")?.addEventListener("click", () => {
+      this._importModal = null;
+      this._render();
+    });
+    root.querySelectorAll('input[name="import-mode"]').forEach((radio) => {
+      radio.addEventListener("change", (e) => {
+        if (this._importModal) {
+          this._importModal.mode = e.target.value;
+          this._render();
+        }
+      });
+    });
+    root.getElementById("import-confirm")?.addEventListener("click", () => {
+      this._confirmImportJson();
     });
   }
 }

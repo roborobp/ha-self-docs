@@ -175,6 +175,21 @@ class SelfDocsStore:
             {"action": action, "id": item_id},
         )
 
+    def _ensure_option_unlocked(
+        self, key: str, value: str, fallback_last: str
+    ) -> None:
+        """Persist a custom category or section option if not already listed."""
+        clean = (value or "").strip()
+        if not clean:
+            return
+        options: list[str] = self._data.setdefault(key, [])
+        if any(existing.lower() == clean.lower() for existing in options):
+            return
+        if options and options[-1].lower() == fallback_last.lower():
+            options.insert(len(options) - 1, clean)
+        else:
+            options.append(clean)
+
     def _sort_changelog(self) -> list[dict[str, Any]]:
         """Return changelog sorted newest date first, pinned first within date."""
         return sorted(
@@ -263,6 +278,7 @@ class SelfDocsStore:
                 new_id = f"{slugify_id(new_id)}-{uuid.uuid4().hex[:6]}"
 
             clean_category = (category or "Other").strip() or "Other"
+            self._ensure_option_unlocked("categories", clean_category, "Other")
             entry: dict[str, Any] = {
                 "id": new_id,
                 "date": _normalize_date(date),
@@ -304,7 +320,9 @@ class SelfDocsStore:
             if "body" in updates and updates["body"] is not None:
                 target["body"] = str(updates["body"])
             if "category" in updates and updates["category"] is not None:
-                target["category"] = str(updates["category"]).strip() or "Other"
+                clean_category = str(updates["category"]).strip() or "Other"
+                self._ensure_option_unlocked("categories", clean_category, "Other")
+                target["category"] = clean_category
             if "date" in updates and updates["date"] is not None:
                 target["date"] = _normalize_date(str(updates["date"]))
             if "tags" in updates and updates["tags"] is not None:
@@ -358,6 +376,7 @@ class SelfDocsStore:
         clean_section = (section or "General").strip() or "General"
 
         async with self._lock:
+            self._ensure_option_unlocked("doc_sections", clean_section, "General")
             existing = next(
                 (d for d in self._data["docs"] if d.get("id") == target_id),
                 None,
@@ -435,13 +454,15 @@ class SelfDocsStore:
             if new_id in existing_ids:
                 new_id = f"{slugify_id(new_id)}-{uuid.uuid4().hex[:6]}"
 
+            clean_category = (category or "Other").strip() or "Other"
+            self._ensure_option_unlocked("categories", clean_category, "Other")
             item: dict[str, Any] = {
                 "id": new_id,
                 "title": clean_title,
                 "notes": notes or "",
                 "status": (status or "Idea").strip() or "Idea",
                 "priority": (priority or "Medium").strip() or "Medium",
-                "category": (category or "Other").strip() or "Other",
+                "category": clean_category,
                 "tags": normalize_tags(tags),
                 "entities": normalize_entities(entities),
                 "edit_links": normalize_edit_links(edit_links),
@@ -481,7 +502,9 @@ class SelfDocsStore:
             if "priority" in updates and updates["priority"] is not None:
                 target["priority"] = str(updates["priority"]).strip() or "Medium"
             if "category" in updates and updates["category"] is not None:
-                target["category"] = str(updates["category"]).strip() or "Other"
+                clean_category = str(updates["category"]).strip() or "Other"
+                self._ensure_option_unlocked("categories", clean_category, "Other")
+                target["category"] = clean_category
             if "tags" in updates and updates["tags"] is not None:
                 target["tags"] = normalize_tags(updates["tags"])
             if "entities" in updates and updates["entities"] is not None:
@@ -750,3 +773,160 @@ class SelfDocsStore:
                     lines.append("")
 
         return "\n".join(lines).rstrip() + "\n"
+
+    async def async_export_json(self) -> dict[str, Any]:
+        """Export the full store payload as a JSON-serializable backup envelope."""
+        return {
+            "format": "ha_self_docs_backup",
+            "schema_version": 1,
+            "exported_at": dt_util.now().isoformat(),
+            "data": await self.async_get_all(),
+        }
+
+    async def async_import_json(
+        self,
+        payload: dict[str, Any],
+        *,
+        mode: str = "merge",
+    ) -> dict[str, int]:
+        """Import a JSON backup envelope or raw data dict (merge or replace)."""
+        if mode not in ("merge", "replace"):
+            raise ValueError("Import mode must be 'merge' or 'replace'")
+        if not isinstance(payload, dict):
+            raise ValueError("Backup payload must be a JSON object")
+
+        inner = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        has_any_list = any(
+            isinstance(inner.get(key), list)
+            for key in ("changelog", "docs", "roadmap")
+        )
+        if not has_any_list:
+            raise ValueError(
+                "JSON must contain at least one list: changelog, docs, or roadmap"
+            )
+
+        if not self._loaded:
+            await self.async_load()
+        now_iso = dt_util.now().isoformat()
+
+        norm_cl: list[dict[str, Any]] = []
+        for raw in inner.get("changelog") or []:
+            if not isinstance(raw, dict):
+                continue
+            title = str(raw.get("title", "")).strip()
+            if not title:
+                continue
+            item_id = str(raw.get("id") or "").strip() or uuid.uuid4().hex[:12]
+            cat = str(raw.get("category") or "Other").strip() or "Other"
+            norm_cl.append(
+                {
+                    "id": item_id,
+                    "date": _normalize_date(str(raw.get("date") or "")),
+                    "title": title,
+                    "category": cat,
+                    "tags": normalize_tags(raw.get("tags")),
+                    "body": str(raw.get("body") or ""),
+                    "entities": normalize_entities(raw.get("entities")),
+                    "edit_links": normalize_edit_links(raw.get("edit_links")),
+                    "pinned": bool(raw.get("pinned", False)),
+                    "created_at": str(raw.get("created_at") or now_iso),
+                    "updated_at": str(raw.get("updated_at") or now_iso),
+                }
+            )
+
+        norm_docs: list[dict[str, Any]] = []
+        for raw in inner.get("docs") or []:
+            if not isinstance(raw, dict):
+                continue
+            title = str(raw.get("title", "")).strip()
+            if not title:
+                continue
+            doc_id = slugify_id(str(raw.get("id") or title))
+            sec = str(raw.get("section") or "General").strip() or "General"
+            norm_docs.append(
+                {
+                    "id": doc_id,
+                    "title": title,
+                    "section": sec,
+                    "tags": normalize_tags(raw.get("tags")),
+                    "content": str(raw.get("content") or ""),
+                    "entities": normalize_entities(raw.get("entities")),
+                    "edit_links": normalize_edit_links(raw.get("edit_links")),
+                    "pinned": bool(raw.get("pinned", False)),
+                    "created_at": str(raw.get("created_at") or now_iso),
+                    "updated_at": str(raw.get("updated_at") or now_iso),
+                }
+            )
+
+        norm_rm: list[dict[str, Any]] = []
+        for raw in inner.get("roadmap") or []:
+            if not isinstance(raw, dict):
+                continue
+            title = str(raw.get("title", "")).strip()
+            if not title:
+                continue
+            item_id = str(raw.get("id") or "").strip() or uuid.uuid4().hex[:12]
+            cat = str(raw.get("category") or "Other").strip() or "Other"
+            norm_rm.append(
+                {
+                    "id": item_id,
+                    "title": title,
+                    "notes": str(raw.get("notes") or ""),
+                    "status": str(raw.get("status") or "Idea").strip() or "Idea",
+                    "priority": str(raw.get("priority") or "Medium").strip() or "Medium",
+                    "category": cat,
+                    "tags": normalize_tags(raw.get("tags")),
+                    "entities": normalize_entities(raw.get("entities")),
+                    "edit_links": normalize_edit_links(raw.get("edit_links")),
+                    "pinned": bool(raw.get("pinned", False)),
+                    "created_at": str(raw.get("created_at") or now_iso),
+                    "updated_at": str(raw.get("updated_at") or now_iso),
+                }
+            )
+
+        async with self._lock:
+            if mode == "replace":
+                self._data["changelog"] = norm_cl
+                self._data["docs"] = norm_docs
+                self._data["roadmap"] = norm_rm
+                self._data["categories"] = list(DEFAULT_CATEGORIES)
+                self._data["doc_sections"] = list(DEFAULT_DOC_SECTIONS)
+                self._data["roadmap_statuses"] = list(DEFAULT_ROADMAP_STATUSES)
+                self._data["roadmap_priorities"] = list(DEFAULT_ROADMAP_PRIORITIES)
+            else:
+                def _upsert(target_key: str, incoming: list[dict[str, Any]]) -> None:
+                    index_by_id = {
+                        entry["id"]: idx
+                        for idx, entry in enumerate(self._data[target_key])
+                    }
+                    for entry in incoming:
+                        eid = entry["id"]
+                        if eid in index_by_id:
+                            self._data[target_key][index_by_id[eid]] = entry
+                        else:
+                            index_by_id[eid] = len(self._data[target_key])
+                            self._data[target_key].append(entry)
+
+                _upsert("changelog", norm_cl)
+                _upsert("docs", norm_docs)
+                _upsert("roadmap", norm_rm)
+
+            if isinstance(inner.get("categories"), list):
+                for val in inner["categories"]:
+                    self._ensure_option_unlocked("categories", str(val), "Other")
+            if isinstance(inner.get("doc_sections"), list):
+                for val in inner["doc_sections"]:
+                    self._ensure_option_unlocked("doc_sections", str(val), "General")
+            for entry in norm_cl:
+                self._ensure_option_unlocked("categories", entry["category"], "Other")
+            for entry in norm_rm:
+                self._ensure_option_unlocked("categories", entry["category"], "Other")
+            for doc in norm_docs:
+                self._ensure_option_unlocked("doc_sections", doc["section"], "General")
+
+            await self._async_save_unlocked("import_json", mode)
+            return {
+                "changelog": len(norm_cl),
+                "docs": len(norm_docs),
+                "roadmap": len(norm_rm),
+            }

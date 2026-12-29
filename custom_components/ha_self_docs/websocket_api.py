@@ -66,6 +66,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_delete_roadmap)
     websocket_api.async_register_command(hass, ws_promote_roadmap)
     websocket_api.async_register_command(hass, ws_export_markdown)
+    websocket_api.async_register_command(hass, ws_export_json)
+    websocket_api.async_register_command(hass, ws_import_json)
     domain_data[DATA_WS_REGISTERED] = True
 
 
@@ -412,3 +414,45 @@ async def ws_export_markdown(
         return
     markdown = await _get_store(hass).async_export_markdown()
     connection.send_result(msg["id"], {"markdown": markdown})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/export_json"}
+)
+@websocket_api.async_response
+async def ws_export_json(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Export all entries, docs, and roadmap items as a JSON backup."""
+    if not _check_access(hass, connection, msg, is_write=False):
+        return
+    backup = await _get_store(hass).async_export_json()
+    connection.send_result(msg["id"], {"backup": backup})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/import_json",
+        vol.Required("payload"): dict,
+        vol.Optional("mode", default="merge"): vol.In(["merge", "replace"]),
+    }
+)
+@websocket_api.async_response
+async def ws_import_json(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Import a JSON backup (merge or replace)."""
+    if not _check_access(hass, connection, msg, is_write=True):
+        return
+    try:
+        imported = await _get_store(hass).async_import_json(
+            msg["payload"], mode=msg.get("mode", "merge")
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    connection.send_result(msg["id"], {"imported": imported})

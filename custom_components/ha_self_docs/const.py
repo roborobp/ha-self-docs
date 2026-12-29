@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "ha_self_docs"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 STORAGE_KEY = "ha_self_docs"
 STORAGE_VERSION = 1
