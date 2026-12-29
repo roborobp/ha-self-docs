@@ -73,10 +73,15 @@ assert.ok(!wsPySrc.includes('vol.Required("id")'), "websocket_api.py must not re
 assert.ok(!wsPySrc.includes('vol.Optional("id")'), "websocket_api.py must not define reserved 'id' key");
 
 // 8. Version consistency check
-assert.equal(manifest.version, "0.1.3");
-assert.ok(constPySrc.includes('VERSION = "0.1.3"'), "const.py version must be 0.1.3");
-assert.ok(panelSrc.includes('./markdown.js?v=0.1.3'), "panel import cache-bust must be 0.1.3");
-assert.ok(panelSrc.includes('version || "0.1.3"'), "panel fallback version must be 0.1.3");
+assert.equal(manifest.version, "0.1.4");
+assert.ok(constPySrc.includes('VERSION = "0.1.4"'), "const.py version must be 0.1.4");
+assert.ok(panelSrc.includes('./markdown.js?v=0.1.4'), "panel import cache-bust must be 0.1.4");
+assert.ok(panelSrc.includes('version || "0.1.4"'), "panel fallback version must be 0.1.4");
+
+// 9. Collapsible Docs sections and Expand/Collapse all toggle
+assert.ok(panelSrc.includes('data-group-kind="docs"'), "Docs sections must render as collapsible groups");
+assert.ok(panelSrc.includes('id="btn-toggle-groups"'), "Filter bar must include Expand/Collapse all toggle");
+assert.ok(panelSrc.includes("_openDocSections"), "Panel must track open Docs sections");
 
 // 9. Local brand PNG assets exist with valid PNG header and exact dimensions
 function assertPngSize(relPath, expectedW, expectedH) {

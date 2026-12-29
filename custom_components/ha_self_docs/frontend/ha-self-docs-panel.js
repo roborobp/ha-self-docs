@@ -1,4 +1,4 @@
-import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.1.3";
+import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.1.4";
 
 const STYLES = `
   :host {
@@ -319,6 +319,17 @@ const STYLES = `
     color: var(--sd-muted);
     font-size: 12px;
     font-weight: 400;
+  }
+
+  .group-chevron {
+    display: inline-block;
+    font-size: 13px;
+    color: var(--sd-muted);
+    transition: transform 0.15s ease;
+  }
+
+  .group-block[open] > summary .group-chevron {
+    transform: rotate(90deg);
   }
 
   .group-items {
@@ -701,6 +712,8 @@ class HaSelfDocsPanel extends HTMLElement {
     this._tagFilter = "";
     this._pinnedOnly = false;
     this._expandedIds = new Set();
+    this._openDocSections = new Set(); // docs sections start collapsed by default
+    this._changelogDateState = new Map(); // explicit open/close overrides for changelog dates
     this._modal = null; // { kind, isEdit, item, preview }
   }
 
@@ -1100,6 +1113,63 @@ class HaSelfDocsPanel extends HTMLElement {
     `;
   }
 
+  _getVisibleChangelogDates() {
+    const items = this._getFilteredChangelog();
+    const dates = new Set();
+    for (const entry of items) {
+      dates.add(entry.date || "Undated");
+    }
+    return [...dates].sort((a, b) => b.localeCompare(a));
+  }
+
+  _getVisibleDocSections() {
+    const docs = this._getFilteredDocs();
+    const sections = new Set();
+    for (const doc of docs) {
+      sections.add(doc.section || "General");
+    }
+    return [
+      ...this._data.doc_sections.filter((s) => sections.has(s)),
+      ...[...sections].filter((s) => !this._data.doc_sections.includes(s)),
+    ];
+  }
+
+  _isChangelogDateOpen(date, idx, filtering) {
+    if (filtering) return true;
+    if (this._changelogDateState.has(date)) return this._changelogDateState.get(date);
+    return idx < 2;
+  }
+
+  _isDocSectionOpen(section, filtering) {
+    return filtering || this._openDocSections.has(section);
+  }
+
+  _areAllGroupsExpanded() {
+    if (this._tab === "changelog") {
+      const dates = this._getVisibleChangelogDates();
+      if (!dates.length) return false;
+      return dates.every((date, idx) => this._isChangelogDateOpen(date, idx, false));
+    }
+    const sections = this._getVisibleDocSections();
+    if (!sections.length) return false;
+    return sections.every((sec) => this._isDocSectionOpen(sec, false));
+  }
+
+  _toggleAllGroups() {
+    const expand = !this._areAllGroupsExpanded();
+    if (this._tab === "changelog") {
+      for (const date of this._getVisibleChangelogDates()) {
+        this._changelogDateState.set(date, expand);
+      }
+    } else {
+      for (const sec of this._getVisibleDocSections()) {
+        if (expand) this._openDocSections.add(sec);
+        else this._openDocSections.delete(sec);
+      }
+    }
+    this._render();
+  }
+
   _renderChangelogTab() {
     const items = this._getFilteredChangelog();
     if (!items.length) {
@@ -1133,12 +1203,15 @@ class HaSelfDocsPanel extends HTMLElement {
     const groupsHtml = dates
       .map((date, idx) => {
         const list = byDate.get(date);
-        const openAttr = filtering || idx < 2 ? "open" : "";
+        const openAttr = this._isChangelogDateOpen(date, idx, filtering) ? "open" : "";
         return `
-          <details class="group-block" ${openAttr}>
+          <details class="group-block" data-group-kind="changelog" data-group-key="${escapeHtml(date)}" ${openAttr}>
             <summary>
               <span>${escapeHtml(date)}</span>
-              <span class="group-meta">${list.length} ${list.length === 1 ? "change" : "changes"}</span>
+              <span class="group-meta">
+                <span>${list.length} ${list.length === 1 ? "change" : "changes"}</span>
+                <span class="group-chevron" aria-hidden="true">▸</span>
+              </span>
             </summary>
             <div class="group-items">
               ${list.map((e) => this._renderEntryCard("changelog", e, filtering)).join("")}
@@ -1177,11 +1250,20 @@ class HaSelfDocsPanel extends HTMLElement {
     return orderedSections
       .map((sec) => {
         const list = bySection.get(sec);
+        const openAttr = this._isDocSectionOpen(sec, filtering) ? "open" : "";
         return `
-          <div class="section-heading">${escapeHtml(sec)} <span class="count-badge">${list.length}</span></div>
-          <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
-            ${list.map((d) => this._renderEntryCard("docs", d, filtering)).join("")}
-          </div>
+          <details class="group-block" data-group-kind="docs" data-group-key="${escapeHtml(sec)}" ${openAttr}>
+            <summary>
+              <span>${escapeHtml(sec)}</span>
+              <span class="group-meta">
+                <span>${list.length} ${list.length === 1 ? "doc" : "docs"}</span>
+                <span class="group-chevron" aria-hidden="true">▸</span>
+              </span>
+            </summary>
+            <div class="group-items">
+              ${list.map((d) => this._renderEntryCard("docs", d, filtering)).join("")}
+            </div>
+          </details>
         `;
       })
       .join("");
@@ -1321,11 +1403,14 @@ class HaSelfDocsPanel extends HTMLElement {
 
   _render() {
     const title = this._panel?.config?.title || "Self Docs";
-    const version = this._panel?.config?.version || "0.1.3";
+    const version = this._panel?.config?.version || "0.1.4";
     const tags = this._getAllTagsForActiveTab();
     const isChangelog = this._tab === "changelog";
     const selectOptions = isChangelog ? this._data.categories : this._data.doc_sections;
     const selectValue = isChangelog ? this._categoryFilter : this._sectionFilter;
+    const filtering = this._hasActiveFilters();
+    const hasGroups =
+      (isChangelog ? this._getVisibleChangelogDates().length : this._getVisibleDocSections().length) > 0;
 
     // Preserve search focus & cursor across live search re-renders
     const activeEl = this.shadowRoot.activeElement;
@@ -1373,7 +1458,12 @@ class HaSelfDocsPanel extends HTMLElement {
             </select>
             <button class="chip ${this._pinnedOnly ? "active" : ""}" id="btn-pinned-only">📌 Pinned</button>
             ${
-              this._hasActiveFilters()
+              !filtering && hasGroups
+                ? `<button class="btn btn-sm" id="btn-toggle-groups">${this._areAllGroupsExpanded() ? "Collapse all" : "Expand all"}</button>`
+                : ""
+            }
+            ${
+              filtering
                 ? `<button class="btn btn-sm" id="btn-clear-filters">Clear</button>`
                 : ""
             }
@@ -1463,6 +1553,28 @@ class HaSelfDocsPanel extends HTMLElement {
 
     root.getElementById("btn-clear-filters")?.addEventListener("click", () => {
       this._clearFilters();
+    });
+
+    root.getElementById("btn-toggle-groups")?.addEventListener("click", () => {
+      this._toggleAllGroups();
+    });
+
+    root.querySelectorAll("details.group-block[data-group-kind]").forEach((el) => {
+      el.addEventListener("toggle", () => {
+        if (this._hasActiveFilters()) return;
+        const kind = el.dataset.groupKind;
+        const key = el.dataset.groupKey;
+        if (kind === "docs") {
+          if (el.open) this._openDocSections.add(key);
+          else this._openDocSections.delete(key);
+        } else if (kind === "changelog") {
+          this._changelogDateState.set(key, el.open);
+        }
+        const toggleBtn = root.getElementById("btn-toggle-groups");
+        if (toggleBtn) {
+          toggleBtn.textContent = this._areAllGroupsExpanded() ? "Collapse all" : "Expand all";
+        }
+      });
     });
 
     root.querySelectorAll("[data-tag-chip]").forEach((chip) => {
