@@ -78,10 +78,14 @@ assert.ok(constPySrc.includes('VERSION = "0.1.4"'), "const.py version must be 0.
 assert.ok(panelSrc.includes('./markdown.js?v=0.1.4'), "panel import cache-bust must be 0.1.4");
 assert.ok(panelSrc.includes('version || "0.1.4"'), "panel fallback version must be 0.1.4");
 
-// 9. Collapsible Docs sections and Expand/Collapse all toggle
+// 9. Collapsible Docs sections, top Pinned Docs section, and Expand/Collapse all toggle
 assert.ok(panelSrc.includes('data-group-kind="docs"'), "Docs sections must render as collapsible groups");
 assert.ok(panelSrc.includes('id="btn-toggle-groups"'), "Filter bar must include Expand/Collapse all toggle");
 assert.ok(panelSrc.includes("_openDocSections"), "Panel must track open Docs sections");
+assert.ok(
+  panelSrc.includes('this._renderEntryCard("docs", d, filtering, true)'),
+  "Docs tab must render pinned docs in a top Pinned section with section context"
+);
 
 // 9. Local brand PNG assets exist with valid PNG header and exact dimensions
 function assertPngSize(relPath, expectedW, expectedH) {

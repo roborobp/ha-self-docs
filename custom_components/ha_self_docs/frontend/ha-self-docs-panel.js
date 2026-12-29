@@ -1027,7 +1027,7 @@ class HaSelfDocsPanel extends HTMLElement {
     }
   }
 
-  _renderEntryCard(kind, item, forceExpanded = false, showDate = false) {
+  _renderEntryCard(kind, item, forceExpanded = false, showContext = false) {
     const isExpanded = forceExpanded || this._expandedIds.has(item.id);
     const bodyText = kind === "changelog" ? item.body : item.content;
     const hasMeta =
@@ -1044,10 +1044,12 @@ class HaSelfDocsPanel extends HTMLElement {
             ${
               kind === "changelog"
                 ? `<span class="cat-badge">${escapeHtml(item.category || "Other")}</span>`
-                : ""
+                : showContext
+                  ? `<span class="cat-badge">${escapeHtml(item.section || "General")}</span>`
+                  : ""
             }
             ${
-              kind === "changelog" && (forceExpanded || showDate)
+              kind === "changelog" && (forceExpanded || showContext)
                 ? `<span class="entry-date">${escapeHtml(item.date)}</span>`
                 : ""
             }
@@ -1235,6 +1237,7 @@ class HaSelfDocsPanel extends HTMLElement {
     }
 
     const filtering = this._hasActiveFilters();
+    const pinned = docs.filter((d) => d.pinned);
     const bySection = new Map();
     for (const doc of docs) {
       const sec = doc.section || "General";
@@ -1247,7 +1250,17 @@ class HaSelfDocsPanel extends HTMLElement {
       ...[...bySection.keys()].filter((s) => !this._data.doc_sections.includes(s)),
     ];
 
-    return orderedSections
+    const pinnedHtml =
+      pinned.length && !this._pinnedOnly
+        ? `
+          <div class="section-heading">Pinned</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+            ${pinned.map((d) => this._renderEntryCard("docs", d, filtering, true)).join("")}
+          </div>
+        `
+        : "";
+
+    const groupsHtml = orderedSections
       .map((sec) => {
         const list = bySection.get(sec);
         const openAttr = this._isDocSectionOpen(sec, filtering) ? "open" : "";
@@ -1267,6 +1280,8 @@ class HaSelfDocsPanel extends HTMLElement {
         `;
       })
       .join("");
+
+    return pinnedHtml + groupsHtml;
   }
 
   _renderModal() {
