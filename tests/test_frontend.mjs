@@ -73,10 +73,10 @@ assert.ok(!wsPySrc.includes('vol.Required("id")'), "websocket_api.py must not re
 assert.ok(!wsPySrc.includes('vol.Optional("id")'), "websocket_api.py must not define reserved 'id' key");
 
 // 8. Version consistency check
-assert.equal(manifest.version, "0.2.0");
-assert.ok(constPySrc.includes('VERSION = "0.2.0"'), "const.py version must be 0.2.0");
-assert.ok(panelSrc.includes('./markdown.js?v=0.2.0'), "panel import cache-bust must be 0.2.0");
-assert.ok(panelSrc.includes('version || "0.2.0"'), "panel fallback version must be 0.2.0");
+assert.equal(manifest.version, "0.2.1");
+assert.ok(constPySrc.includes('VERSION = "0.2.1"'), "const.py version must be 0.2.1");
+assert.ok(panelSrc.includes('./markdown.js?v=0.2.1'), "panel import cache-bust must be 0.2.1");
+assert.ok(panelSrc.includes('version || "0.2.1"'), "panel fallback version must be 0.2.1");
 
 // 9. Collapsible Docs sections, top Pinned Docs section, and Expand/Collapse all toggle
 assert.ok(panelSrc.includes('data-group-kind="docs"'), "Docs sections must render as collapsible groups");
@@ -108,6 +108,19 @@ for (const svc of ["SERVICE_ADD_ROADMAP", "SERVICE_PROMOTE_ROADMAP"]) {
 }
 for (const fn of ["async_add_roadmap", "async_promote_roadmap"]) {
   assert.ok(storagePySrc.includes(`def ${fn}`), `storage.py must define ${fn}`);
+}
+
+// 11. Live HA autocomplete for Related Entities and Edit Links
+for (const token of [
+  "_getEntitySuggestions",
+  "_getLinkSuggestions",
+  'id="m-entity-input"',
+  'id="m-link-input"',
+  "/config/automation/edit/",
+  "/config/script/edit/",
+  "/config/scene/edit/",
+]) {
+  assert.ok(panelSrc.includes(token), `Panel autocomplete must include ${token}`);
 }
 
 // 9. Local brand PNG assets exist with valid PNG header and exact dimensions

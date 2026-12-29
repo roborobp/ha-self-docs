@@ -1,4 +1,4 @@
-import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.2.0";
+import { escapeHtml, renderMarkdown } from "./markdown.js?v=0.2.1";
 
 const STYLES = `
   :host {
@@ -676,6 +676,121 @@ const STYLES = `
     cursor: pointer;
   }
 
+  .ac-wrap {
+    position: relative;
+  }
+
+  .ac-input-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .ac-input-row .text-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ac-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 4px);
+    z-index: 30;
+    max-height: 220px;
+    overflow-y: auto;
+    background: var(--sd-surface);
+    border: 1px solid var(--sd-accent);
+    border-radius: 10px;
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.45);
+    padding: 4px;
+  }
+
+  .ac-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+    text-align: left;
+    padding: 7px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ac-item:hover,
+  .ac-item.active {
+    background: color-mix(in srgb, var(--sd-accent) 18%, transparent);
+  }
+
+  .ac-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .ac-item-sub {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    color: var(--sd-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ac-state {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--sd-surface-alt);
+    color: var(--sd-muted);
+    flex-shrink: 0;
+  }
+
+  .selected-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+    min-height: 24px;
+  }
+
+  .chip-removable {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    cursor: default;
+  }
+
+  .chip-removable span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+
+  .chip-remove {
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 12px;
+    opacity: 0.75;
+    line-height: 1;
+  }
+
+  .chip-remove:hover {
+    opacity: 1;
+    color: var(--sd-danger);
+  }
+
   @media (max-width: 680px) {
     .container { padding: 12px 12px 60px; }
     .version-pill { display: none; }
@@ -1062,13 +1177,13 @@ class HaSelfDocsPanel extends HTMLElement {
 
   _openModal(kind, item = null) {
     const isEdit = Boolean(item);
-    const linksText = item
-      ? (item.edit_links || []).map((l) => `${l.label} | ${l.url}`).join("\n")
-      : "";
     this._modal = {
       kind,
       isEdit,
       preview: false,
+      entityQuery: "",
+      linkQuery: "",
+      ac: { field: null, index: 0, items: [] },
       draft: {
         id: item?.id || "",
         title: item?.title || "",
@@ -1078,8 +1193,11 @@ class HaSelfDocsPanel extends HTMLElement {
         status: item?.status || "Idea",
         priority: item?.priority || "Medium",
         tags: (item?.tags || []).join(", "),
-        entities: (item?.entities || []).join("\n"),
-        edit_links: linksText,
+        entities: [...(item?.entities || [])],
+        edit_links: (item?.edit_links || []).map((l) => ({
+          label: l.label || l.url,
+          url: l.url,
+        })),
         body:
           kind === "changelog"
             ? item?.body || ""
@@ -1092,6 +1210,355 @@ class HaSelfDocsPanel extends HTMLElement {
     this._render();
   }
 
+  _getEntitySuggestions(query, excludeList = []) {
+    const states = Object.values(this._hass?.states || {});
+    const q = String(query || "").trim().toLowerCase();
+    const exclude = new Set(excludeList.map((e) => String(e).toLowerCase()));
+    const matches = [];
+    for (const s of states) {
+      const entityId = s?.entity_id || "";
+      if (!entityId || exclude.has(entityId.toLowerCase())) continue;
+      const name = String(s.attributes?.friendly_name || entityId);
+      const idLow = entityId.toLowerCase();
+      const nameLow = name.toLowerCase();
+      let rank = 0;
+      if (q) {
+        if (nameLow.startsWith(q) || idLow.startsWith(q)) rank = 0;
+        else if (idLow.includes(`.${q}`)) rank = 1;
+        else if (nameLow.includes(q) || idLow.includes(q)) rank = 2;
+        else continue;
+      }
+      matches.push({
+        entity_id: entityId,
+        name,
+        state: String(s.state ?? ""),
+        rank,
+      });
+    }
+    matches.sort(
+      (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || a.entity_id.localeCompare(b.entity_id)
+    );
+    return matches.slice(0, q ? 10 : 8);
+  }
+
+  _getLinkSuggestions(query, excludeUrls = []) {
+    const q = String(query || "").trim().toLowerCase();
+    const exclude = new Set(excludeUrls.map((u) => String(u).toLowerCase()));
+    const candidates = [];
+
+    for (const s of Object.values(this._hass?.states || {})) {
+      const entityId = s?.entity_id || "";
+      const friendly = String(s.attributes?.friendly_name || entityId);
+      if (entityId.startsWith("automation.") && s.attributes?.id !== undefined) {
+        const autoId = String(s.attributes.id);
+        candidates.push({
+          label: friendly,
+          url: `/config/automation/edit/${encodeURIComponent(autoId)}`,
+          kind: "Automation",
+          search: `${friendly} ${entityId} automation`,
+        });
+      } else if (entityId.startsWith("script.")) {
+        const slug = entityId.slice(7);
+        candidates.push({
+          label: friendly,
+          url: `/config/script/edit/${encodeURIComponent(slug)}`,
+          kind: "Script",
+          search: `${friendly} ${entityId} script`,
+        });
+      } else if (entityId.startsWith("scene.") && s.attributes?.id !== undefined) {
+        const sceneId = String(s.attributes.id);
+        candidates.push({
+          label: friendly,
+          url: `/config/scene/edit/${encodeURIComponent(sceneId)}`,
+          kind: "Scene",
+          search: `${friendly} ${entityId} scene`,
+        });
+      }
+    }
+
+    for (const [urlPath, panel] of Object.entries(this._hass?.panels || {})) {
+      if (panel?.component_name === "lovelace") {
+        const title = String(panel.title || urlPath);
+        candidates.push({
+          label: `${title} Dashboard`,
+          url: `/${urlPath}`,
+          kind: "Dashboard",
+          search: `${title} ${urlPath} dashboard`,
+        });
+      }
+    }
+
+    const shortcuts = [
+      ["Helpers", "/config/helpers"],
+      ["Automations", "/config/automation/dashboard"],
+      ["Scripts", "/config/script/dashboard"],
+      ["Scenes", "/config/scene/dashboard"],
+      ["Integrations", "/config/integrations/dashboard"],
+      ["Devices", "/config/devices/dashboard"],
+      ["Entities", "/config/entities"],
+      ["Areas, Labels & Zones", "/config/areas/dashboard"],
+      ["Dashboards", "/config/lovelace/dashboards"],
+      ["Blueprints", "/config/blueprint/dashboard"],
+      ["Logs", "/config/logs"],
+      ["Backups", "/config/backup"],
+      ["Energy", "/config/energy"],
+    ];
+    for (const [label, url] of shortcuts) {
+      candidates.push({
+        label,
+        url,
+        kind: "Settings",
+        search: `${label} ${url} config settings`,
+      });
+    }
+
+    const matches = [];
+    const seenUrls = new Set();
+    for (const c of candidates) {
+      const urlLow = c.url.toLowerCase();
+      if (exclude.has(urlLow) || seenUrls.has(urlLow)) continue;
+      seenUrls.add(urlLow);
+      const labelLow = c.label.toLowerCase();
+      const searchLow = c.search.toLowerCase();
+      let rank = 0;
+      if (q) {
+        if (labelLow.startsWith(q)) rank = 0;
+        else if (labelLow.includes(q) || urlLow.includes(q)) rank = 1;
+        else if (searchLow.includes(q)) rank = 2;
+        else continue;
+      }
+      matches.push({ ...c, rank });
+    }
+    matches.sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
+    return matches.slice(0, q ? 10 : 8);
+  }
+
+  _addEntityValues(rawList) {
+    if (!this._modal) return;
+    const existing = new Set(this._modal.draft.entities.map((e) => e.toLowerCase()));
+    for (const raw of rawList) {
+      const cleaned = String(raw || "").trim();
+      if (cleaned && !existing.has(cleaned.toLowerCase())) {
+        existing.add(cleaned.toLowerCase());
+        this._modal.draft.entities.push(cleaned);
+      }
+    }
+  }
+
+  _addLinkItem(linkObj) {
+    if (!this._modal || !linkObj?.url) return;
+    const url = String(linkObj.url).trim();
+    const label = String(linkObj.label || url).trim() || url;
+    if (!url) return;
+    const exists = this._modal.draft.edit_links.some(
+      (l) => l.url.toLowerCase() === url.toLowerCase()
+    );
+    if (!exists) {
+      this._modal.draft.edit_links.push({ label, url });
+    }
+  }
+
+  _renderEntityChipItems() {
+    if (!this._modal?.draft.entities.length) return "";
+    return this._modal.draft.entities
+      .map(
+        (ent) => `
+          <span class="chip chip-entity chip-removable" title="${escapeHtml(ent)}">
+            <span>${escapeHtml(ent)}</span>
+            <button type="button" class="chip-remove" aria-label="Remove ${escapeHtml(ent)}" data-remove-entity="${escapeHtml(ent)}">✕</button>
+          </span>
+        `
+      )
+      .join("");
+  }
+
+  _renderLinkChipItems() {
+    if (!this._modal?.draft.edit_links.length) return "";
+    return this._modal.draft.edit_links
+      .map(
+        (lnk, idx) => `
+          <span class="chip chip-removable" title="${escapeHtml(lnk.url)}">
+            <span>${escapeHtml(lnk.label)}</span>
+            <button type="button" class="chip-remove" aria-label="Remove ${escapeHtml(lnk.label)}" data-remove-link-idx="${idx}">✕</button>
+          </span>
+        `
+      )
+      .join("");
+  }
+
+  _refreshModalChips() {
+    const root = this.shadowRoot;
+    const entWrap = root.getElementById("m-entity-chips");
+    if (entWrap) {
+      entWrap.innerHTML = this._renderEntityChipItems();
+      entWrap.querySelectorAll("[data-remove-entity]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.dataset.removeEntity;
+          this._modal.draft.entities = this._modal.draft.entities.filter((e) => e !== target);
+          this._refreshModalChips();
+        });
+      });
+    }
+    const lnkWrap = root.getElementById("m-link-chips");
+    if (lnkWrap) {
+      lnkWrap.innerHTML = this._renderLinkChipItems();
+      lnkWrap.querySelectorAll("[data-remove-link-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.removeLinkIdx);
+          if (!Number.isNaN(idx)) {
+            this._modal.draft.edit_links.splice(idx, 1);
+            this._refreshModalChips();
+          }
+        });
+      });
+    }
+  }
+
+  _hideAcMenu(field) {
+    if (!this._modal) return;
+    if (!field || this._modal.ac.field === field) {
+      this._modal.ac = { field: null, index: 0, items: [] };
+    }
+    const ids = field === "entity" ? ["m-entity-menu"] : field === "link" ? ["m-link-menu"] : ["m-entity-menu", "m-link-menu"];
+    for (const id of ids) {
+      const el = this.shadowRoot.getElementById(id);
+      if (el) {
+        el.hidden = true;
+        el.innerHTML = "";
+      }
+    }
+  }
+
+  _updateEntityMenu(query = "") {
+    if (!this._modal) return;
+    const menu = this.shadowRoot.getElementById("m-entity-menu");
+    if (!menu) return;
+    const items = this._getEntitySuggestions(query, this._modal.draft.entities);
+    if (!items.length) {
+      this._hideAcMenu("entity");
+      return;
+    }
+    const activeIdx = this._modal.ac.field === "entity" ? Math.min(this._modal.ac.index, items.length - 1) : 0;
+    this._modal.ac = { field: "entity", index: activeIdx, items };
+    menu.innerHTML = items
+      .map(
+        (it, idx) => `
+          <button type="button" class="ac-item ${idx === activeIdx ? "active" : ""}" data-ac-entity-idx="${idx}">
+            <div class="ac-item-top">
+              <span>${escapeHtml(it.name)}</span>
+              <span class="ac-state">${escapeHtml(it.state)}</span>
+            </div>
+            <div class="ac-item-sub">${escapeHtml(it.entity_id)}</div>
+          </button>
+        `
+      )
+      .join("");
+    menu.hidden = false;
+    menu.querySelectorAll("[data-ac-entity-idx]").forEach((btn) => {
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const picked = this._modal?.ac.items[Number(btn.dataset.acEntityIdx)];
+        if (!picked) return;
+        this._commitEntitySelection(picked.entity_id);
+      });
+    });
+    menu.querySelector(".ac-item.active")?.scrollIntoView({ block: "nearest" });
+  }
+
+  _updateLinkMenu(query = "") {
+    if (!this._modal) return;
+    const menu = this.shadowRoot.getElementById("m-link-menu");
+    if (!menu) return;
+    const items = this._getLinkSuggestions(
+      query,
+      this._modal.draft.edit_links.map((l) => l.url)
+    );
+    if (!items.length) {
+      this._hideAcMenu("link");
+      return;
+    }
+    const activeIdx = this._modal.ac.field === "link" ? Math.min(this._modal.ac.index, items.length - 1) : 0;
+    this._modal.ac = { field: "link", index: activeIdx, items };
+    menu.innerHTML = items
+      .map(
+        (it, idx) => `
+          <button type="button" class="ac-item ${idx === activeIdx ? "active" : ""}" data-ac-link-idx="${idx}">
+            <div class="ac-item-top">
+              <span>${escapeHtml(it.label)}</span>
+              <span class="ac-state">${escapeHtml(it.kind)}</span>
+            </div>
+            <div class="ac-item-sub">${escapeHtml(it.url)}</div>
+          </button>
+        `
+      )
+      .join("");
+    menu.hidden = false;
+    menu.querySelectorAll("[data-ac-link-idx]").forEach((btn) => {
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const picked = this._modal?.ac.items[Number(btn.dataset.acLinkIdx)];
+        if (!picked) return;
+        this._commitLinkSelection(picked);
+      });
+    });
+    menu.querySelector(".ac-item.active")?.scrollIntoView({ block: "nearest" });
+  }
+
+  _commitEntitySelection(entityId) {
+    this._addEntityValues([entityId]);
+    this._modal.entityQuery = "";
+    const input = this.shadowRoot.getElementById("m-entity-input");
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    this._hideAcMenu("entity");
+    this._refreshModalChips();
+  }
+
+  _commitLinkSelection(linkObj) {
+    this._addLinkItem(linkObj);
+    this._modal.linkQuery = "";
+    const input = this.shadowRoot.getElementById("m-link-input");
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    this._hideAcMenu("link");
+    this._refreshModalChips();
+  }
+
+  _commitRawEntityInput() {
+    const input = this.shadowRoot.getElementById("m-entity-input");
+    const raw = input?.value ?? this._modal?.entityQuery ?? "";
+    const parsed = parseEntitiesInput(raw);
+    if (!parsed.length) return;
+    this._addEntityValues(parsed);
+    this._modal.entityQuery = "";
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    this._hideAcMenu("entity");
+    this._refreshModalChips();
+  }
+
+  _commitRawLinkInput() {
+    const input = this.shadowRoot.getElementById("m-link-input");
+    const raw = (input?.value ?? this._modal?.linkQuery ?? "").trim();
+    if (!raw) return;
+    const parsed = parseLinksInput(raw);
+    if (!parsed.length) return;
+    for (const lnk of parsed) this._addLinkItem(lnk);
+    this._modal.linkQuery = "";
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    this._hideAcMenu("link");
+    this._refreshModalChips();
+  }
+
   async _saveModal() {
     if (!this._modal) return;
     const { kind, isEdit, draft } = this._modal;
@@ -1101,11 +1568,29 @@ class HaSelfDocsPanel extends HTMLElement {
       return;
     }
 
+    // Commit any typed but un-submitted entity or link text before saving
+    const pendingEnt = parseEntitiesInput(this._modal.entityQuery);
+    if (pendingEnt.length) {
+      this._addEntityValues(pendingEnt);
+      this._modal.entityQuery = "";
+    }
+    const pendingLinkRaw = String(this._modal.linkQuery || "").trim();
+    if (
+      pendingLinkRaw &&
+      (pendingLinkRaw.includes("|") ||
+        pendingLinkRaw.startsWith("/") ||
+        pendingLinkRaw.startsWith("http://") ||
+        pendingLinkRaw.startsWith("https://"))
+    ) {
+      for (const lnk of parseLinksInput(pendingLinkRaw)) this._addLinkItem(lnk);
+      this._modal.linkQuery = "";
+    }
+
     const payload = {
       title,
       tags: parseTagsInput(draft.tags),
-      entities: parseEntitiesInput(draft.entities),
-      edit_links: parseLinksInput(draft.edit_links),
+      entities: [...draft.entities],
+      edit_links: draft.edit_links.map((l) => ({ label: l.label, url: l.url })),
       pinned: Boolean(draft.pinned),
     };
 
@@ -1648,12 +2133,26 @@ class HaSelfDocsPanel extends HTMLElement {
 
           <div class="form-grid">
             <div class="field">
-              <label for="m-entities">Related Entities (one per line or comma-separated)</label>
-              <textarea id="m-entities" class="textarea-input" style="min-height:80px;" placeholder="light.porch_light&#10;binary_sensor.porch_motion">${escapeHtml(draft.entities)}</textarea>
+              <label for="m-entity-input">Related Entities (search HA or paste IDs)</label>
+              <div class="ac-wrap">
+                <div class="ac-menu" id="m-entity-menu" hidden></div>
+                <div class="ac-input-row">
+                  <input id="m-entity-input" class="text-input" type="text" autocomplete="off" value="${escapeHtml(this._modal.entityQuery || "")}" placeholder="Search entity name or ID..." />
+                  <button type="button" class="btn btn-sm" id="btn-add-entity">Add</button>
+                </div>
+              </div>
+              <div class="selected-chips" id="m-entity-chips">${this._renderEntityChipItems()}</div>
             </div>
             <div class="field">
-              <label for="m-links">Edit Links (one per line: Label | /url)</label>
-              <textarea id="m-links" class="textarea-input" style="min-height:80px;" placeholder="Porch Motion Lights | /config/automation/edit/example_porch_motion">${escapeHtml(draft.edit_links)}</textarea>
+              <label for="m-link-input">Edit Links (search automations, scripts, dashboards or Label | /url)</label>
+              <div class="ac-wrap">
+                <div class="ac-menu" id="m-link-menu" hidden></div>
+                <div class="ac-input-row">
+                  <input id="m-link-input" class="text-input" type="text" autocomplete="off" value="${escapeHtml(this._modal.linkQuery || "")}" placeholder="Search HA item or Label | /url..." />
+                  <button type="button" class="btn btn-sm" id="btn-add-link">Add</button>
+                </div>
+              </div>
+              <div class="selected-chips" id="m-link-chips">${this._renderLinkChipItems()}</div>
             </div>
           </div>
 
@@ -1684,8 +2183,8 @@ class HaSelfDocsPanel extends HTMLElement {
     if (val("m-priority") !== undefined) d.priority = val("m-priority");
     if (val("m-tags") !== undefined) d.tags = val("m-tags");
     if (val("m-body") !== undefined) d.body = val("m-body");
-    if (val("m-entities") !== undefined) d.entities = val("m-entities");
-    if (val("m-links") !== undefined) d.edit_links = val("m-links");
+    if (val("m-entity-input") !== undefined) this._modal.entityQuery = val("m-entity-input");
+    if (val("m-link-input") !== undefined) this._modal.linkQuery = val("m-link-input");
     const pinEl = this.shadowRoot.getElementById("m-pinned");
     if (pinEl) d.pinned = pinEl.checked;
   }
@@ -1702,7 +2201,7 @@ class HaSelfDocsPanel extends HTMLElement {
 
   _render() {
     const title = this._panel?.config?.title || "Self Docs";
-    const version = this._panel?.config?.version || "0.2.0";
+    const version = this._panel?.config?.version || "0.2.1";
     const tags = this._getAllTagsForActiveTab();
     const isChangelog = this._tab === "changelog";
     const isDocs = this._tab === "docs";
@@ -2010,6 +2509,107 @@ class HaSelfDocsPanel extends HTMLElement {
         this._modal.draft.tags = existing.join(", ");
         this._render();
       });
+    });
+
+    // Live autocomplete for Related Entities & Edit Links
+    this._refreshModalChips();
+
+    const entityInput = root.getElementById("m-entity-input");
+    entityInput?.addEventListener("focus", () => {
+      this._updateEntityMenu(entityInput.value);
+    });
+    entityInput?.addEventListener("input", () => {
+      if (!this._modal) return;
+      this._modal.entityQuery = entityInput.value;
+      if (this._modal.ac.field === "entity") this._modal.ac.index = 0;
+      this._updateEntityMenu(entityInput.value);
+    });
+    entityInput?.addEventListener("blur", () => {
+      this._hideAcMenu("entity");
+    });
+    entityInput?.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text") || "";
+      if (text.includes(",") || text.includes("\n")) {
+        e.preventDefault();
+        const parsed = parseEntitiesInput(text);
+        if (parsed.length) {
+          this._addEntityValues(parsed);
+          this._modal.entityQuery = "";
+          entityInput.value = "";
+          this._hideAcMenu("entity");
+          this._refreshModalChips();
+        }
+      }
+    });
+    entityInput?.addEventListener("keydown", (e) => {
+      const ac = this._modal?.ac;
+      if (e.key === "ArrowDown" && ac?.field === "entity" && ac.items.length) {
+        e.preventDefault();
+        ac.index = (ac.index + 1) % ac.items.length;
+        this._updateEntityMenu(entityInput.value);
+      } else if (e.key === "ArrowUp" && ac?.field === "entity" && ac.items.length) {
+        e.preventDefault();
+        ac.index = (ac.index - 1 + ac.items.length) % ac.items.length;
+        this._updateEntityMenu(entityInput.value);
+      } else if (e.key === "Escape") {
+        if (ac?.field === "entity") {
+          e.preventDefault();
+          e.stopPropagation();
+          this._hideAcMenu("entity");
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (ac?.field === "entity" && ac.items[ac.index]) {
+          this._commitEntitySelection(ac.items[ac.index].entity_id);
+        } else {
+          this._commitRawEntityInput();
+        }
+      }
+    });
+    root.getElementById("btn-add-entity")?.addEventListener("click", () => {
+      this._commitRawEntityInput();
+    });
+
+    const linkInput = root.getElementById("m-link-input");
+    linkInput?.addEventListener("focus", () => {
+      this._updateLinkMenu(linkInput.value);
+    });
+    linkInput?.addEventListener("input", () => {
+      if (!this._modal) return;
+      this._modal.linkQuery = linkInput.value;
+      if (this._modal.ac.field === "link") this._modal.ac.index = 0;
+      this._updateLinkMenu(linkInput.value);
+    });
+    linkInput?.addEventListener("blur", () => {
+      this._hideAcMenu("link");
+    });
+    linkInput?.addEventListener("keydown", (e) => {
+      const ac = this._modal?.ac;
+      if (e.key === "ArrowDown" && ac?.field === "link" && ac.items.length) {
+        e.preventDefault();
+        ac.index = (ac.index + 1) % ac.items.length;
+        this._updateLinkMenu(linkInput.value);
+      } else if (e.key === "ArrowUp" && ac?.field === "link" && ac.items.length) {
+        e.preventDefault();
+        ac.index = (ac.index - 1 + ac.items.length) % ac.items.length;
+        this._updateLinkMenu(linkInput.value);
+      } else if (e.key === "Escape") {
+        if (ac?.field === "link") {
+          e.preventDefault();
+          e.stopPropagation();
+          this._hideAcMenu("link");
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (ac?.field === "link" && ac.items[ac.index]) {
+          this._commitLinkSelection(ac.items[ac.index]);
+        } else {
+          this._commitRawLinkInput();
+        }
+      }
+    });
+    root.getElementById("btn-add-link")?.addEventListener("click", () => {
+      this._commitRawLinkInput();
     });
   }
 }
