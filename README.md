@@ -31,6 +31,9 @@ A lightweight, native-themed **Changelog & Reference Documentation** sidebar pan
 ### Roadmap
 ![HA Self Docs — Roadmap tab](docs/screenshots/roadmap.png)
 
+### Editor Modal & Live Autocomplete
+![HA Self Docs — Editor Modal & Live Autocomplete](docs/screenshots/modal.png)
+
 ## Installation (Home Assistant Marketplace / HACS)
 
 1. In Home Assistant, open **Settings → Marketplace** (or **HACS**).
